@@ -418,6 +418,12 @@ final class MaterialCatalogService
                 'message' => '该材料已用于招标清单，不能删除。',
             ],
             [
+                // 37 号改造后清单项直挂父材料（fk_boq_item_material 为 RESTRICT），
+                // 若不在此拦截，删除会被外键挡回并以 500 抛到页面，用户看不到原因。
+                'sql' => 'SELECT COUNT(*) FROM Tender_Boq_Items WHERE project_id = :project_id AND material_id = :id',
+                'message' => '该材料已被招标清单项挂接，请先在清单中解除挂接再删除。',
+            ],
+            [
                 'sql' => 'SELECT COUNT(*) FROM Material_Compositions WHERE project_id = :project_id AND parent_material_id = :id',
                 'message' => '该材料仍有组成子材料，请先移除组成关系再删除。',
             ],

@@ -2,13 +2,14 @@
 use ProjectO\Modules\CloseoutManagement\CloseoutLabels;
 use ProjectO\Support;
 
-$displayName = (string) ($item['display_name'] ?? $item['material_name'] ?? $item['title'] ?? '');
+// `$displayName` is the layout's account name; keep the item's name separate.
+$itemDisplayName = (string) ($item['display_name'] ?? $item['material_name'] ?? $item['title'] ?? '');
 ob_start();
 ?>
 <section class="page-heading">
     <div>
         <p class="eyebrow">施工管理 · 工程消项 · 事项</p>
-        <h1><?= $escape($item['item_no']) ?> · <?= $escape($displayName) ?></h1>
+        <h1><?= $escape($item['item_no']) ?> · <?= $escape($itemDisplayName) ?></h1>
         <p class="muted">这个地址保留给直接链接与打印；日常查看和操作请回工作台，清单与详情在同一屏。</p>
     </div>
     <div class="project-list-actions">

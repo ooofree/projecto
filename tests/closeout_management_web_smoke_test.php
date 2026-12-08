@@ -258,6 +258,14 @@ if (str_contains($html, '<p class="eyebrow">事项 P1-CLO-002</p>')) {
 }
 echo "PASS  侧栏详情跟随 item_id，不受列表循环残留影响\n";
 
+// 顶栏账号名必须保持当前登录人：详情局部变量不得覆盖布局的 $displayName，
+// 否则点开事项后右上角会显示成该事项的材料名称。
+$html = renderCloseoutPage($db, 'closeouts', ['plan_id' => 1, 'item_id' => 1]);
+if (!str_contains($html, '<span class="account-name">admin</span>')) {
+    throw new RuntimeException('选中事项后顶栏账号名被详情数据覆盖（应仍为 admin）。');
+}
+echo "PASS  选中事项后顶栏账号名不被材料名覆盖\n";
+
 // 存量（V1）事项补齐：item 2 建于 V1，没有空间行；按钮出现，路由补建空间后可展开。
 $html = renderCloseoutPage($db, 'closeouts', ['plan_id' => 1]);
 if (!str_contains($html, '补齐测算空间')) {

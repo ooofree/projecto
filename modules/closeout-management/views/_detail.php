@@ -13,7 +13,10 @@ $storageStatus = $detail['storageStatus'] ?? null;
 $status = (string) $item['status'];
 $isOpen = in_array($status, CloseoutLabels::OPEN_STATUSES, true);
 $canEditItem = $canEdit && $isOpen;
-$displayName = (string) ($item['display_name'] ?? $item['material_name'] ?? $item['title'] ?? '');
+// Local name only: `$displayName` belongs to the global layout (the account
+// name in the top bar). Reusing it here leaked the material name into the
+// header as soon as an item was opened.
+$itemDisplayName = (string) ($item['display_name'] ?? $item['material_name'] ?? $item['title'] ?? '');
 $parentNames = array_map(static fn (array $row): string => (string) $row['material_name'], $relations['parents'] ?? []);
 $childNames = array_map(static fn (array $row): string => (string) $row['material_name'], $relations['children'] ?? []);
 $closeUrl = $closeUrl ?? '?page=closeouts';
@@ -31,7 +34,7 @@ $show = static function ($value, string $fallback = '—') use ($escape): string
     <div class="closeout-detail-head">
         <div>
             <p class="eyebrow">事项 <?= $escape((string) $item['item_no']) ?></p>
-            <h2><?= $escape($displayName) ?></h2>
+            <h2><?= $escape($itemDisplayName) ?></h2>
             <p class="muted">
                 <?= $escape($item['material_name'] ?? '—') ?>
                 <?php if (!empty($item['specifications'])): ?> · <?= $escape((string) $item['specifications']) ?><?php endif; ?>

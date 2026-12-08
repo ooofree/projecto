@@ -29,7 +29,10 @@ header('Referrer-Policy: same-origin');
 // img-src allows https so issue/RFI images stored as external links can load
 // directly from their origin; private bucket images still come through the
 // same-origin proxy route under 'self'.
-header("Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+// style-src needs 'unsafe-inline' because progress bars and readiness rings
+// set their widths through inline style attributes; a strict 'self' silently
+// zeroed every one of them (CSP blocks style attributes, not just <style>).
+header("Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 
 try {
     (new Application(Database::connect()))->run();
