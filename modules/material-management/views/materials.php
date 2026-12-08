@@ -53,7 +53,7 @@ foreach ($materials as $material) {
 
 // Common units first, then whatever the project already uses. The datalist
 // turns the unit field into a one-click pick instead of repeated typing.
-$unitSuggestions = ['m2', 'm', 'kg', 't', '个', '套', '项', '张', '块', '台', '只', '米', '樘'];
+$unitSuggestions = ['m^2', 'm', 'm3', 'kg', 't', '个', '套', '项', '张', '块', '台', '只', '米', '樘'];
 foreach ($materials as $material) {
     $unit = trim((string) $material['unit']);
     if ($unit !== '' && !in_array($unit, $unitSuggestions, true)) {

@@ -23,6 +23,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
     private MaterialCatalogService $catalog;
     private ProjectMaterialService $projectMaterials;
     private TenderListService $tenderList;
+    private TenderBoqService $tenderBoq;
     private MaterialDemandService $materialDemand;
     private ?ObjectStorageInterface $imageStorage;
 
@@ -31,6 +32,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         $this->catalog = new MaterialCatalogService($context->db);
         $this->projectMaterials = new ProjectMaterialService($context->db);
         $this->tenderList = new TenderListService($context->db);
+        $this->tenderBoq = new TenderBoqService($context->db);
         $this->materialDemand = new MaterialDemandService($context->db);
         // Sample images use the shared platform object storage; without an
         // environment-injected adapter, fall back to the database-configured
@@ -82,6 +84,13 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'demand.export' => $this->exportDemands($input),
             'tender.save' => $this->saveTenderItem($input),
             'tender.delete' => $this->deleteTenderItem($input),
+            'tender.boq.import' => $this->importBoqFile($input),
+            'tender.boq.template' => $this->boqImportTemplate(),
+            'tender.boq.save' => $this->saveBoqItem($input),
+            'tender.boq.delete' => $this->deleteBoqItem($input),
+            'tender.boq.material' => $this->assignBoqMaterial($input),
+            'tender.boq.createMaterial' => $this->createBoqMaterial($input),
+            'tender.boq.materials' => $this->assignBoqMaterials($input),
             default => throw new HttpException('未找到对应操作。', 404),
         };
     }
@@ -278,16 +287,421 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         Support::requirePermission($this->context->db, 'view_projects');
         $project = $this->context->requireCurrentProject();
         $projectId = (int) $project['project_id'];
-        return $this->context->view('tenders.php', [
+
+        $filters = [
+            'discipline' => is_string($_GET['discipline'] ?? null) ? (string) $_GET['discipline'] : '',
+        ];
+        $discipline = $filters['discipline'] !== '' ? $filters['discipline'] : null;
+
+        return $this->context->view('tender-boq.php', [
             'title' => '招标清单',
             'currentProject' => $project,
-            'items' => $this->tenderList->items($projectId),
-            'materials' => $this->tenderList->materials($projectId),
-            'currencies' => CurrencyCatalog::options(),
-            'defaultCurrency' => 'CNY',
+            'disciplines' => $this->tenderBoq->disciplines(),
+            'items' => $this->tenderBoq->items($projectId, $discipline),
+            'totals' => $this->tenderBoq->totals($projectId),
+            'materials' => $this->tenderBoq->materialOptions($projectId),
+            'floors' => $this->tenderBoq->floorOptions($projectId),
+            'rooms' => $this->tenderBoq->roomOptions($projectId),
+            'coverage' => $this->tenderBoq->materialCoverage($projectId, $filters['discipline']),
+            'summary' => $this->tenderBoq->materialSummary($projectId, $filters['discipline']),
+            'filters' => $filters,
             'canEdit' => Support::hasPermission($this->context->db, 'edit_tender_list'),
             'nav' => $this->nav(),
         ]);
+    }
+
+    /**
+     * 上传甲方导出的 xlsx，按工作表名识别专业后逐表导入。
+     * 识别不出专业的工作表整体跳过并在提示里点名，绝不猜一个专业写库。
+     */
+    /**
+     * 下载导入模板：每个专业一张「xx工程分部分项」工作表（表名满足导入识别规则），
+     * 第一页是填写说明。列头与 TenderBoqService 的表头映射一一对应。
+     */
+    private function boqImportTemplate(): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'edit_tender_list');
+
+        $headers = ['清单序号', '项目编码', '项目名称', '工作内容描述', '计量单位', '数量', '综合单价', '备注'];
+        $widths = [0 => 10.0, 1 => 20.0, 2 => 32.0, 3 => 48.0, 4 => 10.0, 5 => 12.0, 6 => 14.0, 7 => 26.0];
+
+        $sheets = [[
+            'name' => '填写说明',
+            'headers' => ['项', '说明'],
+            'rows' => [
+                ['工作表命名', '一个专业一张表，表名必须同时含「分部分项」和专业词；已预置：装饰工程分部分项、电气工程分部分项、给排水工程分部分项、弱电工程分部分项、暖通工程分部分项。'],
+                ['必填列', '清单序号、项目编码、项目名称、计量单位、数量、综合单价；缺任何一项该行会被跳过。'],
+                ['可选列', '工作内容描述（每行一条定额子行：定额编号｜名称｜数量单位｜单价）、备注。'],
+                ['单位写法', '面积写 m^2、体积写 m^3、长度写 m；父材料单位必须与清单单位一致，否则无法关联。'],
+                ['重复导入', '按项目编码幂等更新，不会产生重复行；改数量或单价会就地覆盖。'],
+                ['示例行', '1 ｜ Z011601001001 ｜ 砖砌体拆除 ｜ 拆除 240 墙，含垃圾清理 ｜ m^2 ｜ 12.5 ｜ 86.50 ｜ 二层'],
+            ],
+            'options' => ['title' => '招标清单导入模板 · 填写说明', 'fixedWidths' => [0 => 18.0, 1 => 96.0]],
+        ]];
+        foreach (['装饰工程分部分项', '电气工程分部分项', '给排水工程分部分项', '弱电工程分部分项', '暖通工程分部分项'] as $sheetName) {
+            $sheets[] = [
+                'name' => $sheetName,
+                'headers' => $headers,
+                'rows' => [],
+                'options' => ['fixedWidths' => $widths],
+            ];
+        }
+
+        $body = XlsxWorkbook::buildSheets($sheets);
+        Support::audit($this->context->db, 'material.tender.boq.template', 'Downloaded import template.');
+
+        return PluginResponse::download(
+            '招标清单导入模板.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            $body
+        );
+    }
+
+    private function importBoqFile(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'edit_tender_list');
+        $projectId = $this->currentProjectId();
+
+        $files = $input['_files'] ?? null;
+        $file = is_array($files) ? ($files['boq_file'] ?? null) : null;
+        if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            throw new HttpException('请选择一份有效的 .xlsx 清单文件。', 422);
+        }
+        $temporaryPath = $file['tmp_name'] ?? null;
+        if (!is_string($temporaryPath) || !is_uploaded_file($temporaryPath)) {
+            throw new HttpException('上传文件校验失败。', 422);
+        }
+
+        $originalName = (string) ($file['name'] ?? 'boq.xlsx');
+        if (!str_ends_with(strtolower($originalName), '.xlsx')) {
+            throw new HttpException('仅支持 .xlsx 文件；旧版 .xls 请先在 Excel 中另存为 .xlsx。', 422);
+        }
+
+        $reader = new TenderBoqXlsxReader($temporaryPath);
+        $batch = 'web-' . date('YmdHis');
+        $inserted = 0;
+        $updated = 0;
+        $skipped = 0;
+        $summary = [];
+        $notes = [];
+
+        foreach ($reader->sheetNames() as $sheetName) {
+            // 只导入分部分项表；措施项目、费用汇总、工料机汇总表另行处理。
+            if (!str_contains($sheetName, '分部分项')) {
+                continue;
+            }
+            $code = $this->tenderBoq->disciplineForSheetName($sheetName);
+            if ($code === null) {
+                $notes[] = '未识别专业的表已跳过：' . mb_substr($sheetName, 0, 40);
+                continue;
+            }
+
+            $text = $reader->toTabSeparated($sheetName);
+            $preview = $this->tenderBoq->parse($text);
+            if ($preview['items'] === []) {
+                $notes[] = '未解析到清单项的表已跳过：' . mb_substr($sheetName, 0, 40);
+                continue;
+            }
+
+            $result = $this->tenderBoq->import($projectId, $code, $text, $batch);
+            $inserted += $result['inserted'];
+            $updated += $result['updated'];
+            $skipped += $result['skipped'];
+
+            $label = $this->disciplineLabel($code);
+            $summary[] = $label . ' ' . ($result['inserted'] + $result['updated']) . ' 条';
+            foreach (array_slice($result['issues'], 0, 3) as $issue) {
+                $notes[] = $label . '：' . $issue;
+            }
+        }
+
+        if ($summary === []) {
+            throw new HttpException('未在该文件中找到可导入的分部分项清单表。', 422);
+        }
+
+        Support::audit($this->context->db, 'material.tender.boq.import', 'Imported ' . $inserted . ' row(s), updated ' . $updated . '.');
+        Support::flash('清单导入完成：新增 ' . $inserted . ' 条，更新 ' . $updated . ' 条，跳过 ' . $skipped . ' 行（' . implode('、', $summary) . '）'
+            . ($notes === [] ? '' : '。需确认：' . implode('；', array_slice($notes, 0, 4))));
+        return PluginResponse::redirect('?page=tender-list');
+    }
+
+    private function saveBoqItem(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'edit_tender_list');
+        $projectId = $this->currentProjectId();
+
+        $code = trim((string) ($input['material_code'] ?? ''));
+        if ($code !== '') {
+            $materialId = $this->tenderBoq->materialIdByCode($projectId, $code);
+            if ($materialId === null) {
+                throw new HttpException('材料编码「' . $code . '」在当前项目中不存在，请先在材料表中新建。', 422);
+            }
+            $input['material_id'] = $materialId;
+        }
+
+        $id = $this->tenderBoq->saveItem($projectId, $input);
+        return $this->complete('material.tender.boq.save', '清单项已保存。', $id, '?page=tender-list');
+    }
+
+    /**
+     * 批量挂接一屏（一个专业）的父材料。
+     * 空编码即“这行不动”，因此一次保存不会把没填的行清空。
+     */
+    private function assignBoqMaterials(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'edit_tender_list');
+        $projectId = $this->currentProjectId();
+
+        $codes = $input['material'] ?? [];
+        if (!is_array($codes)) {
+            throw new HttpException('提交的内容格式不正确。', 422);
+        }
+
+        // 解除优先：被解除的行不再参与本批挂接，避免同一次提交里先挂后解互相打架。
+        $clearId = (int) ($input['clear_item'] ?? 0);
+        if ($clearId > 0) {
+            $this->tenderBoq->assignMaterial($projectId, $clearId, 0);
+            unset($codes[$clearId]);
+        }
+
+        $result = $this->tenderBoq->assignMaterialsBatch($projectId, $codes);
+        $message = '已更新 ' . $result['updated'] . ' 条材料关联。';
+        if ($result['failed'] !== []) {
+            $detail = [];
+            foreach (array_slice($result['failed'], 0, 3) as $failure) {
+                $detail[] = '清单项 #' . $failure['boq_item_id'] . ' ' . $failure['message'];
+            }
+            $message .= ' 有 ' . count($result['failed']) . ' 条未保存：' . implode('；', $detail)
+                . (count($result['failed']) > 3 ? ' …' : '');
+        }
+
+        Support::audit($this->context->db, 'material.tender.boq.materials', 'Updated ' . $result['updated'] . ' material link(s).');
+        Support::flash($message, $result['failed'] === [] ? 'success' : 'warning');
+
+        $discipline = is_string($input['discipline_code'] ?? null) ? (string) $input['discipline_code'] : '';
+        return PluginResponse::redirect('?page=tender-list' . ($discipline !== '' ? '&discipline=' . urlencode($discipline) : ''));
+    }
+
+    private function deleteBoqItem(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'edit_tender_list');
+        $id = $this->requiredId($input, 'boq_item_id', 'delete_item');
+        $this->tenderBoq->deleteItem($this->currentProjectId(), $id);
+        return $this->complete('material.tender.boq.delete', '清单项已删除。', $id, '?page=tender-list');
+    }
+
+    /**
+     * 给清单项挂父材料（传 0 即解除）。
+     * 单位必须与清单一致，服务层会拒绝并把差异说明清楚。
+     */
+    private function assignBoqMaterial(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'edit_tender_list');
+        $projectId = $this->currentProjectId();
+        $id = $this->requiredId($input, 'boq_item_id');
+        // 单元即存：选完材料就发一次局部请求，页面不重载。返回 JSON 由前端就地更新这一行。
+        $async = ($input['async'] ?? '') === '1';
+
+        try {
+            $materialId = (int) ($input['material_id'] ?? 0);
+            if ((int) ($input['clear'] ?? 0) === 1) {
+                $this->tenderBoq->assignMaterial($projectId, $id, 0);
+                if ($async) {
+                    Support::audit($this->context->db, 'material.tender.boq.material', 'Clear record ' . $id . '.');
+                    return $this->boqLinkJson($id, 0, '已解除材料关联。');
+                }
+                return $this->complete('material.tender.boq.material', '已解除材料关联。', $id, '?page=tender-list');
+            }
+
+            $code = trim((string) ($input['material_code'] ?? ''));
+            if ($code !== '') {
+                $materialId = $this->tenderBoq->materialIdByCode($projectId, $code) ?? 0;
+                if ($materialId === 0) {
+                    throw new HttpException('材料编码「' . $code . '」在当前项目中不存在，请先在材料表中新建。', 422);
+                }
+            }
+
+            $this->tenderBoq->assignMaterial($projectId, $id, $materialId);
+            $message = $materialId > 0 ? '已关联父材料。' : '已解除材料关联。';
+            if ($async) {
+                Support::audit($this->context->db, 'material.tender.boq.material', 'Link record ' . $id . '.');
+                return $this->boqLinkJson($id, $materialId, $message);
+            }
+            return $this->complete('material.tender.boq.material', $message, $id, '?page=tender-list');
+        } catch (HttpException $exception) {
+            if ($async) {
+                return PluginResponse::raw(
+                    (string) json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE),
+                    'application/json; charset=utf-8',
+                    ['Cache-Control' => 'private, no-store']
+                );
+            }
+            throw $exception;
+        }
+    }
+
+    /** 单条挂接的 JSON 回执：带上名称与单位，前端直接改写这一格。 */
+    private function boqLinkJson(int $boqItemId, int $materialId, string $message, array $extra = []): PluginResponse
+    {
+        $record = null;
+        if ($materialId > 0) {
+            foreach ($this->tenderBoq->materialOptions($this->currentProjectId()) as $option) {
+                if ((int) $option['material_id'] === $materialId) {
+                    $record = $option;
+                    break;
+                }
+            }
+        }
+
+        return PluginResponse::raw(
+            (string) json_encode([
+                'ok' => true,
+                'boq_item_id' => $boqItemId,
+                'material_id' => $materialId,
+                'material_code' => $record['material_code'] ?? null,
+                'material_name' => $record['material_name'] ?? null,
+                'material_unit' => $record['unit'] ?? null,
+                'message' => $message,
+            ] + $extra, JSON_UNESCAPED_UNICODE),
+            'application/json; charset=utf-8',
+            ['Cache-Control' => 'private, no-store']
+        );
+    }
+
+    /**
+     * 清单里找不到对应父材料时的一键兜底：按清单项新建父材料并立即挂接。
+     * 名称/单位默认取清单项（保证单位一致），编码可留空自动生成。
+     */
+    private function createBoqMaterial(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'edit_tender_list');
+        Support::requirePermission($this->context->db, 'edit_materials');
+        $projectId = $this->currentProjectId();
+        $id = $this->requiredId($input, 'boq_item_id');
+        $async = ($input['async'] ?? '') === '1';
+
+        try {
+            $item = $this->tenderBoq->itemDetail($projectId, $id);
+            if ($item === null) {
+                throw new HttpException('清单项不存在或不属于当前项目。', 404);
+            }
+
+            $name = trim((string) ($input['material_name'] ?? ''));
+            if ($name === '') {
+                $name = (string) $item['item_name'];
+            }
+            // 父材料单位一律取清单单位：不允许前端改成别的，口径跟着清单走。
+            $unit = (string) $item['unit'];
+            $code = trim((string) ($input['material_code'] ?? ''));
+            if ($code === '') {
+                $code = $this->suggestBoqMaterialCode($projectId, $id);
+            }
+            // 先解析子材料，避免父材料建完才发现数据格式不对。
+            $childRows = $this->parseBoqChildRows((string) ($input['children'] ?? ''));
+
+            $materialId = $this->catalog->saveMaterial($projectId, [
+                'material_code' => $code,
+                'material_name' => $name,
+                'unit' => $unit,
+                'category_id' => (string) ((int) ($input['category_id'] ?? 0) ?: ''),
+            ]);
+            $this->tenderBoq->assignMaterial($projectId, $id, $materialId);
+
+            // 子材料组成一并落库：新建的父材料只有带了子材料，才会出现在可关联列表里。
+            $added = 0;
+            $warnings = [];
+            foreach ($childRows as $child) {
+                try {
+                    $this->catalog->saveComposition($projectId, [
+                        'parent_material_id' => (string) $materialId,
+                        'child_material_id' => (string) $child['child_material_id'],
+                        'quantity' => $child['quantity'],
+                    ]);
+                    $added++;
+                } catch (HttpException $exception) {
+                    $warnings[] = $exception->getMessage();
+                }
+            }
+
+            Support::audit($this->context->db, 'material.tender.boq.create-material', 'Record ' . $id . ' -> material ' . $materialId . ' (+' . $added . ' children).');
+
+            $message = '已新建父材料并关联。';
+            if ($async) {
+                return $this->boqLinkJson($id, $materialId, $message, [
+                    'created' => 1,
+                    'child_count' => $added,
+                    'warnings' => $warnings,
+                ]);
+            }
+            return $this->complete('material.tender.boq.create-material', $message, $id, '?page=tender-list');
+        } catch (HttpException $exception) {
+            if ($async) {
+                return PluginResponse::raw(
+                    (string) json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE),
+                    'application/json; charset=utf-8',
+                    ['Cache-Control' => 'private, no-store']
+                );
+            }
+            throw $exception;
+        }
+    }
+
+    /** 解析一键新建时附带的子材料组成（JSON 数组）。数量系数默认 1，交给组成服务做严格校验。 */
+    private function parseBoqChildRows(string $json): array
+    {
+        $json = trim($json);
+        if ($json === '') {
+            return [];
+        }
+        $decoded = json_decode($json, true);
+        if (!is_array($decoded)) {
+            throw new HttpException('子材料数据格式无效。', 422);
+        }
+        $rows = [];
+        foreach (array_slice($decoded, 0, 50) as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $childId = (int) ($row['child_material_id'] ?? 0);
+            if ($childId <= 0) {
+                continue;
+            }
+            $quantity = trim((string) ($row['quantity'] ?? ''));
+            if ($quantity === '') {
+                $quantity = '1';
+            }
+            $rows[] = ['child_material_id' => $childId, 'quantity' => $quantity];
+        }
+        return $rows;
+    }
+
+    /** 自动编码：M-<清单项id>，撞号时加序号后缀。 */
+    private function suggestBoqMaterialCode(int $projectId, int $boqItemId): string
+    {
+        $base = 'M-' . $boqItemId;
+        $code = $base;
+        $suffix = 1;
+        while ($this->tenderBoq->materialIdByCode($projectId, $code) !== null) {
+            $code = $base . '-' . (++$suffix);
+        }
+        return $code;
+    }
+
+    private function disciplineLabel(string $code): string
+    {
+        foreach ($this->tenderBoq->disciplines() as $discipline) {
+            if ($discipline['discipline_code'] === $code) {
+                return (string) $discipline['discipline_name'];
+            }
+        }
+        return $code;
     }
 
     private function saveCategory(array $input): PluginResponse
@@ -1573,9 +1987,9 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         return $id;
     }
 
-    private function requiredId(array $input, string $key): int
+    private function requiredId(array $input, string $key, ?string $fallbackKey = null): int
     {
-        $value = $input[$key] ?? null;
+        $value = $input[$key] ?? ($fallbackKey !== null ? ($input[$fallbackKey] ?? null) : null);
         if (!is_string($value) && !is_int($value)) {
             throw new HttpException('记录编号无效。', 422);
         }

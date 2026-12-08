@@ -57,6 +57,35 @@ final class XlsxWorkbook
     public static function build(string $sheetName, array $headers, array $rows, array $options = []): string
     {
         $sheetName = self::sheetName($sheetName);
+        return self::package($sheetName, self::renderSheet($headers, $rows, $options), self::images($options['images'] ?? []));
+    }
+
+    /**
+     * 多工作表工作簿（导入模板用）：每页各自表头与样例行，不支持图片。
+     *
+     * @param list<array{name: string, headers: array<int, string>, rows: array<int, array<int, mixed>>, options?: array<string, mixed>}> $sheets
+     */
+    public static function buildSheets(array $sheets): string
+    {
+        $names = [];
+        $xmls = [];
+        foreach ($sheets as $sheet) {
+            $names[] = self::sheetName((string) ($sheet['name'] ?? 'Sheet'));
+            $xmls[] = self::renderSheet(
+                (array) ($sheet['headers'] ?? []),
+                (array) ($sheet['rows'] ?? []),
+                (array) ($sheet['options'] ?? [])
+            );
+        }
+        if ($names === []) {
+            throw new RuntimeException('工作簿至少需要一个工作表。');
+        }
+
+        return self::packageSheets($names, $xmls);
+    }
+
+    private static function renderSheet(array $headers, array $rows, array $options = []): string
+    {
         $columnCount = max(1, count($headers));
         $headers = array_pad(array_values($headers), $columnCount, '');
         $lastColumn = self::columnName($columnCount);
@@ -165,7 +194,7 @@ final class XlsxWorkbook
             . ($images === [] ? '' : '<drawing r:id="rId1"/>')
             . '</worksheet>';
 
-        return self::package($sheetName, $sheet, $images);
+        return $sheet;
     }
 
     /**
@@ -285,6 +314,74 @@ final class XlsxWorkbook
                 $zip->addFromString('xl/media/image' . ($index + 1) . '.' . $image['extension'], $image['bytes']);
             }
         }
+
+        if (!$zip->close()) {
+            @unlink($path);
+            throw new RuntimeException('无法写入 Excel 工作簿。');
+        }
+
+        $contents = file_get_contents($path);
+        @unlink($path);
+        if (!is_string($contents) || $contents === '') {
+            throw new RuntimeException('无法读取生成的 Excel 工作簿。');
+        }
+
+        return $contents;
+    }
+
+    /**
+     * 组装多工作表工作簿（无图片）：sheet1..N + 共享样式。
+     *
+     * @param list<string> $sheetNames
+     * @param list<string> $sheetXmlList
+     */
+    private static function packageSheets(array $sheetNames, array $sheetXmlList): string
+    {
+        $path = tempnam(sys_get_temp_dir(), 'project-o-xlsx-');
+        if ($path === false) {
+            throw new RuntimeException('无法创建 Excel 导出临时文件。');
+        }
+
+        $zip = new ZipArchive();
+        if ($zip->open($path, ZipArchive::OVERWRITE) !== true) {
+            @unlink($path);
+            throw new RuntimeException('无法创建 Excel 工作簿。');
+        }
+
+        $contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            . '<Default Extension="xml" ContentType="application/xml"/>'
+            . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
+        $sheetsXml = '';
+        $rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
+        foreach (array_values($sheetNames) as $index => $name) {
+            $number = $index + 1;
+            $contentTypes .= '<Override PartName="/xl/worksheets/sheet' . $number
+                . '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+            $sheetsXml .= '<sheet name="' . self::xml($name) . '" sheetId="' . $number . '" r:id="rId' . $number . '"/>';
+            $rels .= '<Relationship Id="rId' . $number
+                . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'
+                . $number . '.xml"/>';
+            $zip->addFromString('xl/worksheets/sheet' . $number . '.xml', $sheetXmlList[$index]);
+        }
+        $contentTypes .= '</Types>';
+        $rels .= '<Relationship Id="rId' . (count($sheetNames) + 1)
+            . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+            . '</Relationships>';
+        $workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+            . ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            . '<sheets>' . $sheetsXml . '</sheets>'
+            . '</workbook>';
+
+        $zip->addFromString('[Content_Types].xml', $contentTypes);
+        $zip->addFromString('_rels/.rels', self::rootRelationships());
+        $zip->addFromString('xl/workbook.xml', $workbook);
+        $zip->addFromString('xl/_rels/workbook.xml.rels', $rels);
+        $zip->addFromString('xl/styles.xml', self::styles());
 
         if (!$zip->close()) {
             @unlink($path);

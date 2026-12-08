@@ -2153,3 +2153,439 @@ for (const search of document.querySelectorAll('[data-list-search]')) {
         dialog.showModal();
     }
 })();
+
+// BOQ parent-material picker: only parent materials that already carry child
+// components are offered; picking one saves the link in place. When nothing
+// fits, the parent is created from the BOQ item (unit fixed to the BOQ unit)
+// together with its child components, then linked.
+(() => {
+    const panel = document.querySelector('[data-boq-autosave]');
+    const picker = document.querySelector('[data-boq-picker]');
+    const dataEl = document.getElementById('boq-material-data');
+    if (!panel || !picker || !dataEl) return;
+
+    let parsed = { parents: [], leaves: [] };
+    try {
+        parsed = JSON.parse(dataEl.textContent || '{}');
+    } catch (error) {
+        parsed = { parents: [], leaves: [] };
+    }
+    const toEntry = (row) => ({
+        id: Number(row[0]) || 0,
+        code: String(row[1] || ''),
+        name: String(row[2] || ''),
+        unit: String(row[3] || ''),
+        category: String(row[4] || ''),
+        hasCosting: Number(row[5]) === 1,
+        childCount: Number(row[6]) || 0,
+    });
+    const parents = (parsed.parents || []).map(toEntry);
+    const leaves = (parsed.leaves || []).map(toEntry);
+    const selectedChildren = [];
+
+    const csrf = panel.dataset.csrf || '';
+    const search = picker.querySelector('[data-boq-search]');
+    const list = picker.querySelector('[data-boq-list]');
+    const count = picker.querySelector('[data-boq-count]');
+    const context = picker.querySelector('[data-boq-context]');
+    const createBtn = picker.querySelector('[data-boq-create]');
+    const createForm = picker.querySelector('[data-boq-create-form]');
+    const unlinkBtn = picker.querySelector('[data-boq-unlink]');
+    const childSearch = createForm.querySelector('[data-boq-child-search]');
+    const childOptions = createForm.querySelector('[data-boq-child-options]');
+    const childList = createForm.querySelector('[data-boq-child-list]');
+    let cell = null;
+    let activeIndex = -1;
+
+    const normalizeUnit = (value) => String(value || '')
+        .trim()
+        .toLowerCase()
+        .replace(/㎡/g, 'm^2')
+        .replace(/㎥/g, 'm^3')
+        .replace(/m2/g, 'm^2')
+        .replace(/m3/g, 'm^3');
+
+    const setState = (target, text, kind) => {
+        const state = target ? target.querySelector('[data-boq-state]') : null;
+        if (!state) return;
+        state.textContent = text || '';
+        state.dataset.kind = kind || '';
+    };
+
+    const renderLinked = (target, payload, unit) => {
+        if (!target) return;
+        const linked = target.querySelector('[data-boq-linked]');
+        if (linked) {
+            linked.innerHTML = '';
+            linked.classList.toggle('is-linked', Boolean(payload.material_id));
+            if (!payload.material_id) {
+                const empty = document.createElement('span');
+                empty.className = 'muted';
+                empty.textContent = '未关联';
+                linked.append(empty);
+            } else {
+                const badge = document.createElement('span');
+                badge.className = 'boq-linked-badge';
+                badge.textContent = '✓ 已关联';
+                const code = document.createElement('code');
+                code.textContent = String(payload.material_code || '');
+                linked.append(badge, code, ' ' + String(payload.material_name || ''));
+            }
+        }
+        target.classList.toggle('is-linked', Boolean(payload.material_id));
+        const warning = target.querySelector('[data-boq-unit-warning]');
+        if (warning) warning.remove();
+        if (payload.material_id && unit && normalizeUnit(payload.material_unit) !== normalizeUnit(unit)) {
+            const note = document.createElement('div');
+            note.className = 'muted';
+            note.dataset.boqUnitWarning = '1';
+            const strong = document.createElement('b');
+            strong.textContent = '单位不一致';
+            note.append(strong, '：材料 ' + String(payload.material_unit || '') + ' / 清单 ' + String(unit));
+            if (linked) linked.after(note);
+        }
+        const pick = target.querySelector('[data-boq-pick]');
+        if (pick) pick.textContent = payload.material_id ? '换材料' : '选择材料';
+    };
+
+    const post = async (action, fields) => {
+        const body = new FormData();
+        body.set('csrf_token', csrf);
+        body.set('action', action);
+        body.set('async', '1');
+        Object.entries(fields).forEach(([key, value]) => body.set(key, String(value)));
+        const response = await fetch(window.location.href, {
+            method: 'POST',
+            body,
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        });
+        const payload = await response.json().catch(() => null);
+        if (!payload || payload.ok !== true) {
+            throw new Error(payload && payload.message ? payload.message : '保存失败，请刷新后重试。');
+        }
+        return payload;
+    };
+
+    const applyResult = (target, payload) => {
+        const unit = target ? target.dataset.boqUnit || '' : '';
+        renderLinked(target, payload, unit);
+        setState(target, payload.material_id ? '已保存' : '已解除', 'ok');
+    };
+
+    const linkMaterial = async (materialId) => {
+        if (!cell) return;
+        const target = cell;
+        setState(target, '保存中…', '');
+        try {
+            const payload = await post('material.tender.boq.material', {
+                boq_item_id: target.dataset.boqCell,
+                material_id: materialId,
+            });
+            applyResult(target, payload);
+            close();
+        } catch (error) {
+            setState(target, error instanceof Error ? error.message : '保存失败，请重试。', 'error');
+        }
+    };
+
+    const unlink = async (target = cell) => {
+        if (!target) return;
+        setState(target, '保存中…', '');
+        try {
+            const payload = await post('material.tender.boq.material', {
+                boq_item_id: target.dataset.boqCell,
+                clear: 1,
+            });
+            applyResult(target, payload);
+            close();
+        } catch (error) {
+            setState(target, error instanceof Error ? error.message : '保存失败，请重试。', 'error');
+        }
+    };
+
+    const rowNode = (material, index, unit) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'boq-option';
+        button.dataset.index = String(index);
+        button.setAttribute('role', 'option');
+
+        const code = document.createElement('code');
+        code.textContent = material.code;
+        const name = document.createElement('span');
+        name.className = 'boq-option-name';
+        name.textContent = material.name;
+        const unitNode = document.createElement('span');
+        unitNode.className = 'boq-option-unit';
+        unitNode.textContent = material.unit;
+        if (unit && normalizeUnit(material.unit) !== normalizeUnit(unit)) {
+            unitNode.classList.add('is-mismatch');
+            unitNode.title = '与清单单位不一致，挂接会被拒绝';
+        }
+        const meta = document.createElement('span');
+        meta.className = 'boq-option-meta muted';
+        meta.textContent = material.category
+            + ' · ' + material.childCount + ' 项子材料'
+            + (material.hasCosting ? '' : ' · 未组价');
+
+        button.append(code, name, unitNode, meta);
+        button.addEventListener('click', () => linkMaterial(material.id));
+        return button;
+    };
+
+    const renderList = (query) => {
+        const keyword = String(query || '').trim().toLowerCase();
+        const unit = cell ? cell.dataset.boqUnit || '' : '';
+        const matched = parents.filter((material) => {
+            if (keyword === '') return true;
+            return (material.code + ' ' + material.name + ' ' + material.category).toLowerCase().includes(keyword);
+        }).sort((a, b) => {
+            const aFit = normalizeUnit(a.unit) === normalizeUnit(unit) ? 0 : 1;
+            const bFit = normalizeUnit(b.unit) === normalizeUnit(unit) ? 0 : 1;
+            return aFit - bFit;
+        });
+
+        list.innerHTML = '';
+        activeIndex = matched.length ? 0 : -1;
+        if (matched.length === 0) {
+            const empty = document.createElement('p');
+            empty.className = 'empty-state';
+            empty.textContent = parents.length === 0
+                ? '当前项目还没有带子材料的父材料。点下方「新建父材料并关联」，可同时把子材料一起加上。'
+                : '没有匹配的父材料，换个关键词，或点下方「新建父材料并关联」。';
+            list.append(empty);
+        } else {
+            const visible = matched.slice(0, 80);
+            visible.forEach((material, index) => list.append(rowNode(material, index, unit)));
+            if (matched.length > visible.length) {
+                const more = document.createElement('p');
+                more.className = 'muted boq-option-more';
+                more.textContent = '仅显示前 ' + visible.length + ' 条，继续输入可缩小范围。';
+                list.append(more);
+            }
+        }
+        count.textContent = matched.length + ' / ' + parents.length + ' 个父材料（仅显示已带子材料的）';
+        highlight();
+    };
+
+    const highlight = () => {
+        const options = list.querySelectorAll('.boq-option');
+        options.forEach((option, index) => {
+            option.classList.toggle('is-active', index === activeIndex);
+        });
+        const current = options[activeIndex];
+        if (current && current.scrollIntoView) current.scrollIntoView({ block: 'nearest' });
+    };
+
+    // 子材料组成：搜索叶子材料，点选后按行调整数量系数。
+    const renderChildOptions = (query) => {
+        const keyword = String(query || '').trim().toLowerCase();
+        const candidates = leaves.filter((material) => {
+            if (selectedChildren.some((item) => item.id === material.id)) return false;
+            if (keyword === '') return true;
+            return (material.code + ' ' + material.name).toLowerCase().includes(keyword);
+        }).slice(0, 30);
+
+        childOptions.innerHTML = '';
+        if (candidates.length === 0) {
+            childOptions.hidden = true;
+            return;
+        }
+        candidates.forEach((material) => {
+            const option = document.createElement('button');
+            option.type = 'button';
+            option.className = 'boq-option boq-option-compact';
+            const code = document.createElement('code');
+            code.textContent = material.code;
+            const name = document.createElement('span');
+            name.className = 'boq-option-name';
+            name.textContent = material.name;
+            const unitNode = document.createElement('span');
+            unitNode.className = 'boq-option-unit';
+            unitNode.textContent = material.unit;
+            option.append(code, name, unitNode);
+            option.addEventListener('click', () => {
+                selectedChildren.push({ id: material.id, code: material.code, name: material.name, unit: material.unit, quantity: '1' });
+                childSearch.value = '';
+                childOptions.hidden = true;
+                renderChildList();
+                childSearch.focus();
+            });
+            childOptions.append(option);
+        });
+        childOptions.hidden = false;
+    };
+
+    const renderChildList = () => {
+        childList.innerHTML = '';
+        selectedChildren.forEach((child, index) => {
+            const row = document.createElement('li');
+            row.className = 'boq-child-row';
+            const code = document.createElement('code');
+            code.textContent = child.code;
+            const name = document.createElement('span');
+            name.className = 'boq-child-name';
+            name.textContent = child.name + '（' + child.unit + '）';
+            const qty = document.createElement('input');
+            qty.type = 'number';
+            qty.min = '0.00000001';
+            qty.step = 'any';
+            qty.value = child.quantity;
+            qty.className = 'boq-child-qty';
+            qty.title = '每 1 单位父材料的用量';
+            qty.addEventListener('input', () => { child.quantity = qty.value; });
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'button button-quiet boq-child-remove';
+            remove.textContent = '移除';
+            remove.addEventListener('click', () => {
+                selectedChildren.splice(index, 1);
+                renderChildList();
+                renderChildOptions('');
+            });
+            row.append(code, name, qty, remove);
+            childList.append(row);
+        });
+        childList.dataset.count = String(selectedChildren.length);
+    };
+
+    const showCreate = () => {
+        createForm.hidden = false;
+        list.hidden = true;
+        search.hidden = true;
+        createBtn.hidden = true;
+        selectedChildren.length = 0;
+        renderChildList();
+        renderChildOptions('');
+        childOptions.hidden = true;
+        const codeInput = createForm.querySelector('[name="material_code"]');
+        const nameInput = createForm.querySelector('[name="material_name"]');
+        const unitInput = createForm.querySelector('[name="unit"]');
+        codeInput.value = '';
+        nameInput.value = cell ? cell.dataset.boqName || '' : '';
+        unitInput.value = cell ? cell.dataset.boqUnit || '' : '';
+        nameInput.focus();
+        nameInput.select();
+    };
+
+    const hideCreate = () => {
+        createForm.hidden = true;
+        list.hidden = false;
+        search.hidden = false;
+        createBtn.hidden = false;
+        search.focus();
+    };
+
+    const open = (target) => {
+        cell = target;
+        picker.hidden = false;
+        createForm.hidden = true;
+        list.hidden = false;
+        search.hidden = false;
+        createBtn.hidden = false;
+        context.textContent = '清单项 ' + (target.dataset.boqCode || '') + ' · ' + (target.dataset.boqName || '') + ' · 单位 ' + (target.dataset.boqUnit || '');
+        const linked = target.querySelector('[data-boq-linked] code');
+        search.value = '';
+        unlinkBtn.hidden = !linked;
+        renderList('');
+        search.focus();
+        document.body.classList.add('is-modal-open');
+    };
+
+    const close = () => {
+        picker.hidden = true;
+        document.body.classList.remove('is-modal-open');
+    };
+
+    panel.addEventListener('click', (event) => {
+        const clear = event.target.closest('[data-boq-clear]');
+        if (clear) {
+            event.preventDefault();
+            const row = clear.closest('tr');
+            const target = row ? row.querySelector('[data-boq-cell]') : null;
+            unlink(target);
+            return;
+        }
+        const pick = event.target.closest('[data-boq-pick]');
+        if (!pick) return;
+        event.preventDefault();
+        const target = pick.closest('[data-boq-cell]');
+        if (target) open(target);
+    });
+
+    picker.addEventListener('click', (event) => {
+        if (event.target.closest('[data-boq-picker-close]')) close();
+    });
+
+    search.addEventListener('input', () => renderList(search.value));
+    search.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            const option = list.querySelectorAll('.boq-option')[activeIndex] || list.querySelector('.boq-option');
+            if (option) option.click();
+            return;
+        }
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const total = list.querySelectorAll('.boq-option').length;
+            if (total === 0) return;
+            activeIndex = event.key === 'ArrowDown'
+                ? Math.min(total - 1, activeIndex + 1)
+                : Math.max(0, activeIndex - 1);
+            highlight();
+        }
+    });
+
+    createBtn.addEventListener('click', showCreate);
+    picker.querySelector('[data-boq-create-cancel]').addEventListener('click', hideCreate);
+    unlinkBtn.addEventListener('click', () => unlink());
+
+    childSearch.addEventListener('input', () => renderChildOptions(childSearch.value));
+    childSearch.addEventListener('focus', () => renderChildOptions(childSearch.value));
+
+    createForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (!cell) return;
+        const target = cell;
+        const submit = createForm.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        setState(target, '创建中…', '');
+        try {
+            const payload = await post('material.tender.boq.create-material', {
+                boq_item_id: target.dataset.boqCell,
+                material_code: createForm.querySelector('[name="material_code"]').value.trim(),
+                material_name: createForm.querySelector('[name="material_name"]').value.trim(),
+                children: JSON.stringify(selectedChildren.map((child) => ({
+                    child_material_id: child.id,
+                    quantity: String(child.quantity || '1'),
+                }))),
+            });
+            applyResult(target, payload);
+            const childCount = Number(payload.child_count) || 0;
+            setState(target, childCount > 0 ? '已新建并关联（含 ' + childCount + ' 项子材料）' : '已新建并关联（无子材料）', 'ok');
+            if (childCount > 0) {
+                parents.push({
+                    id: payload.material_id,
+                    code: payload.material_code,
+                    name: payload.material_name,
+                    unit: payload.material_unit,
+                    category: '未分类',
+                    hasCosting: false,
+                    childCount: childCount,
+                });
+            }
+            if (Array.isArray(payload.warnings) && payload.warnings.length > 0) {
+                setState(target, '已新建，部分子材料未加入：' + payload.warnings.join('；'), 'error');
+            }
+            close();
+        } catch (error) {
+            setState(target, error instanceof Error ? error.message : '创建失败，请重试。', 'error');
+        } finally {
+            submit.disabled = false;
+        }
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !picker.hidden) close();
+    });
+})();

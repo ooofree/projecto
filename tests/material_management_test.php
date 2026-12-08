@@ -213,6 +213,34 @@ $db->exec(
         UNIQUE (project_id, material_code)
     )'
 );
+// Only the columns the BOQ page reads (whether a parent material has a costing yet).
+$db->exec(
+    'CREATE TABLE bom_costings (
+        costing_id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL,
+        parent_material_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT "draft",
+        calc_status TEXT NOT NULL DEFAULT "incomplete",
+        UNIQUE (project_id, parent_material_id)
+    )'
+);
+// Only the columns the material cost summary reads (quantity × unit_price, never the
+// pre-computed amount columns, which stay NULL until the rate engine runs).
+$db->exec(
+    'CREATE TABLE cost_line_results (
+        result_id INTEGER PRIMARY KEY AUTOINCREMENT, costing_id INTEGER NOT NULL,
+        project_id INTEGER NOT NULL, composition_id INTEGER, resource_line_id INTEGER,
+        quantity NUMERIC NOT NULL, unit_price NUMERIC NOT NULL,
+        subtotal NUMERIC, comprehensive NUMERIC
+    )'
+);
+// Actual cost: only the columns the summary reads (net amount per material).
+$db->exec(
+    'CREATE TABLE actual_cost_records (
+        record_id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL,
+        material_id INTEGER, aux_id INTEGER, catalog_id INTEGER,
+        cost_category TEXT NOT NULL DEFAULT "material",
+        amount NUMERIC NOT NULL, record_type TEXT NOT NULL DEFAULT "normal"
+    )'
+);
 // SQLite mirror of 202611180001_material_compositions.sql (same columns,
 // composite project-scoped uniqueness; single-level rules live in the service).
 $db->exec(
@@ -262,6 +290,31 @@ $db->exec(
         material_id INTEGER NOT NULL, tender_quantity NUMERIC NOT NULL,
         tender_unit_price NUMERIC NOT NULL, currency_code TEXT NOT NULL DEFAULT "CNY",
         status TEXT NOT NULL DEFAULT "pending", updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )'
+);
+$db->exec(
+    'CREATE TABLE Disciplines (
+        discipline_code TEXT PRIMARY KEY, discipline_name TEXT NOT NULL,
+        display_order INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1
+    )'
+);
+foreach ([
+    ['archi', '建筑', 1], ['struc', '结构', 2], ['elec', '电气', 3], ['elv', '弱电', 4],
+    ['hvac', '暖通', 5], ['plumb', '给排水', 6], ['decor', '装饰', 7],
+] as [$code, $name, $order]) {
+    $db->prepare('INSERT INTO Disciplines (discipline_code, discipline_name, display_order) VALUES (?, ?, ?)')
+        ->execute([$code, $name, $order]);
+}
+$db->exec(
+    'CREATE TABLE Tender_Boq_Items (
+        boq_item_id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL,
+        discipline_code TEXT NOT NULL, group_path TEXT, seq_no INTEGER NOT NULL,
+        item_code TEXT NOT NULL, code_norm TEXT NOT NULL, item_name TEXT NOT NULL,
+        work_desc TEXT, unit TEXT NOT NULL, quantity NUMERIC NOT NULL, unit_price NUMERIC NOT NULL,
+        remark TEXT, source_row INTEGER, import_batch TEXT,
+        material_id INTEGER, building_id INTEGER, floor_id INTEGER, room_id INTEGER,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE (project_id, item_code)
     )'
 );
 $db->exec(
@@ -1816,6 +1869,299 @@ materialTestCheck(
 );
 $estimatePage = $plugin->dispatch('estimates', []);
 materialTestCheck($estimatePage->type === 'view' && is_file((string) $estimatePage->viewPath), 'Material estimates should resolve their plugin view.');
+// Parent-material binding: one BOQ item holds one parent material, unit equality
+// is a hard rule, and a mismatched unit must be rejected rather than converted.
+$boqService = new \ProjectO\Modules\MaterialManagement\TenderBoqService($db);
+$m2MaterialId = (int) $db->query("SELECT material_id FROM Materials WHERE project_id = 1 AND unit = 'm2' AND material_code IS NOT NULL AND material_code <> '' LIMIT 1")->fetchColumn();
+materialTestCheck($m2MaterialId > 0, 'Fixture must include an m2-measured material.');
+$boqMatchedId = (int) $boqService->saveItem(1, [
+    'discipline_code' => 'decor',
+    'seq_no' => '1',
+    'item_code' => '011104001001',
+    'item_name' => '地毯楼地面',
+    'unit' => 'm2',
+    'quantity' => '100',
+    'unit_price' => '107.13',
+    'group_path' => '首层 / 地面',
+    'floor_id' => (string) $floorId,
+    'material_id' => (string) $m2MaterialId,
+]);
+$boqRow = $db->query('SELECT material_id, building_id, floor_id FROM Tender_Boq_Items WHERE boq_item_id = ' . $boqMatchedId)->fetch(PDO::FETCH_ASSOC);
+materialTestCheck(
+    (int) $boqRow['material_id'] === $m2MaterialId
+        && (int) $boqRow['building_id'] === $buildingId
+        && (int) $boqRow['floor_id'] === $floorId,
+    'A BOQ item must keep its parent material and derive the building from the floor.'
+);
+$mismatchId = (int) $boqService->saveItem(1, [
+    'discipline_code' => 'decor',
+    'seq_no' => '2',
+    'item_code' => '011104001002',
+    'item_name' => '踢脚线',
+    'unit' => 'm',
+    'quantity' => '50',
+    'unit_price' => '40',
+]);
+$mismatchException = null;
+try {
+    $boqService->assignMaterial(1, $mismatchId, $m2MaterialId);
+} catch (\Throwable $exception) {
+    $mismatchException = $exception;
+}
+materialTestCheck(
+    $mismatchException instanceof \ProjectO\HttpException
+        && str_contains($mismatchException->getMessage(), '单位'),
+    'A parent material measured in a different unit must be rejected, not converted.'
+);
+// Unit equality is compared after normalising spelling only: superscript / caret /
+// full-width variants of the same unit are the same unit, but no synonym merging and
+// no cross-dimension conversion is allowed.
+foreach ([
+    ['m2', 'm^2'], ['m2', 'm²'], ['m2', '㎡'], ['m^2', 'm2'], ['M2', 'm2'], ['m 2', 'm2'],
+    ['m3', 'm^3'], ['m3', '㎥'],
+] as [$leftUnit, $rightUnit]) {
+    materialTestCheck(
+        $boqService->unitsComparable($leftUnit, $rightUnit),
+        'Unit spelling variants must compare equal: ' . $leftUnit . ' vs ' . $rightUnit
+    );
+}
+foreach ([
+    ['m', 'm2'], ['m2', 'm3'], ['个', '只'], ['个', '件'], ['个', '台'],
+    ['套', '台套'], ['m', '米'], ['kg', 't'], ['系统', '点'],
+] as [$leftUnit, $rightUnit]) {
+    materialTestCheck(
+        !$boqService->unitsComparable($leftUnit, $rightUnit),
+        'Different or synonym units must stay incomparable: ' . $leftUnit . ' vs ' . $rightUnit
+    );
+}
+// A spelling variant of the same unit is accepted where the strict comparison used to reject.
+$spelledMaterialId = (int) $catalog->saveMaterial(1, [
+    'material_name' => '地毯（写法差异用例）',
+    'unit' => 'm^2',
+]);
+$spelledItemId = (int) $boqService->saveItem(1, [
+    'discipline_code' => 'decor',
+    'seq_no' => '3',
+    'item_code' => '011104001003',
+    'item_name' => '方块地毯',
+    'unit' => 'm2',
+    'quantity' => '10',
+    'unit_price' => '50',
+]);
+$spelledException = null;
+try {
+    $boqService->assignMaterial(1, $spelledItemId, $spelledMaterialId);
+} catch (\Throwable $exception) {
+    $spelledException = $exception;
+}
+$spelledLinked = (int) $db->query('SELECT material_id FROM Tender_Boq_Items WHERE boq_item_id = ' . $spelledItemId)->fetchColumn();
+materialTestCheck(
+    $spelledException === null && $spelledLinked === $spelledMaterialId,
+    'A material unit written as m^2 must be accepted for an m2 BOQ item.'
+);
+$boqService->deleteItem(1, $spelledItemId);
+// 清理该写法用例材料，避免污染后面目录导出的行数断言。
+$catalog->deleteMaterial(1, $spelledMaterialId);
+$boqCoverage = $boqService->materialCoverage(1);
+materialTestCheck(
+    $boqCoverage['all_items'] === 2 && $boqCoverage['linked_items'] === 1,
+    'Coverage must count only items that actually hold a parent material.'
+);
+$m2MaterialCode = (string) $db->query("SELECT material_code FROM Materials WHERE material_id = " . $m2MaterialId)->fetchColumn();
+$batchFailure = $boqService->assignMaterialsBatch(1, [(string) $boqMatchedId => 'NO-SUCH-CODE']);
+materialTestCheck(
+    $batchFailure['updated'] === 0
+        && count($batchFailure['failed']) === 1
+        && str_contains($batchFailure['failed'][0]['message'], 'NO-SUCH-CODE'),
+    'Batch assignment must report an unknown material code instead of silently skipping the row.'
+);
+$db->exec('UPDATE Tender_Boq_Items SET material_id = NULL WHERE boq_item_id = ' . $boqMatchedId);
+$batchOk = $boqService->assignMaterialsBatch(1, [(string) $boqMatchedId => $m2MaterialCode]);
+$reassigned = (int) $db->query('SELECT material_id FROM Tender_Boq_Items WHERE boq_item_id = ' . $boqMatchedId)->fetchColumn();
+materialTestCheck(
+    $batchOk['updated'] === 1 && $batchOk['failed'] === [] && $reassigned === $m2MaterialId,
+    'Batch assignment must write a resolvable code in one pass.'
+);
+// 材料维度汇总：对比单元是材料，缺数据必须显示未知（null），不得按 0 计。
+$summaryBefore = $boqService->materialSummary(1);
+$summaryRow = null;
+foreach ($summaryBefore['rows'] as $candidate) {
+    if ((int) $candidate['material_id'] === $m2MaterialId) {
+        $summaryRow = $candidate;
+    }
+}
+materialTestCheck(
+    $summaryRow !== null
+        && $summaryRow['boq_items'] === 1
+        && abs((float) $summaryRow['boq_qty'] - 100.0) < 1e-6
+        && abs((float) $summaryRow['income'] - 10713.0) < 0.01,
+    'Material summary must aggregate BOQ quantity and income by parent material.'
+);
+materialTestCheck(
+    $summaryRow['target_cost'] === null
+        && $summaryRow['unit_cost'] === null
+        && $summaryRow['status'] === 'unpriced',
+    'A material without any priced BOM line must report unknown target cost, never zero.'
+);
+materialTestCheck(
+    $summaryBefore['unlinked']['items'] === 1
+        && abs((float) $summaryBefore['unlinked']['income'] - 2000.0) < 0.01,
+    'BOQ items without a parent material must be reported separately, not folded into any material.'
+);
+// 有计价行 → 目标成本可算；有实际记录 → 状态转为已归集。
+$db->exec('INSERT INTO bom_costings (project_id, parent_material_id, calc_status) VALUES (1, ' . $m2MaterialId . ', "calculable")');
+$summaryCostingId = (int) $db->lastInsertId();
+$db->exec(
+    'INSERT INTO cost_line_results (costing_id, project_id, quantity, unit_price, subtotal, comprehensive)
+     VALUES (' . $summaryCostingId . ', 1, 1, 90, NULL, NULL)'
+);
+$summaryAfterCosting = $boqService->materialSummary(1);
+$summaryRow = null;
+foreach ($summaryAfterCosting['rows'] as $candidate) {
+    if ((int) $candidate['material_id'] === $m2MaterialId) {
+        $summaryRow = $candidate;
+    }
+}
+materialTestCheck(
+    $summaryRow !== null
+        && abs((float) $summaryRow['unit_cost'] - 90.0) < 0.01
+        && abs((float) $summaryRow['target_cost'] - 9000.0) < 0.01
+        && $summaryRow['status'] === 'uncollected',
+    'Target cost must be computed from quantity × unit price, not from the NULL amount columns.'
+);
+$db->exec(
+    'INSERT INTO actual_cost_records (project_id, material_id, cost_category, amount, record_type)
+     VALUES (1, ' . $m2MaterialId . ', "material", 8500, "normal")'
+);
+$summaryAfterActual = $boqService->materialSummary(1);
+$summaryRow = null;
+foreach ($summaryAfterActual['rows'] as $candidate) {
+    if ((int) $candidate['material_id'] === $m2MaterialId) {
+        $summaryRow = $candidate;
+    }
+}
+materialTestCheck(
+    $summaryRow !== null
+        && abs((float) $summaryRow['actual_cost'] - 8500.0) < 0.01
+        && $summaryRow['status'] === 'collected',
+    'Actual cost must be summed per material and flip the status to collected.'
+);
+// 恢复现场，避免影响后面的页面与导出断言。
+$db->exec('DELETE FROM cost_line_results WHERE costing_id = ' . $summaryCostingId);
+$db->exec('DELETE FROM bom_costings WHERE costing_id = ' . $summaryCostingId);
+$db->exec('DELETE FROM actual_cost_records WHERE project_id = 1 AND material_id = ' . $m2MaterialId);
+
+// 选中即保存：单行挂接走 JSON 回执，页面不重载；错误也回 JSON 供行内提示。
+$asyncLinkResponse = $plugin->dispatch('tender.boq.material', [
+    'async' => '1',
+    'boq_item_id' => (string) $boqMatchedId,
+    'material_code' => $m2MaterialCode,
+]);
+$asyncLinkJson = json_decode((string) ($asyncLinkResponse->data['body'] ?? ''), true);
+materialTestCheck(
+    $asyncLinkResponse->type === 'raw'
+        && str_contains((string) ($asyncLinkResponse->data['content_type'] ?? ''), 'application/json')
+        && ($asyncLinkJson['ok'] ?? false) === true
+        && (int) ($asyncLinkJson['material_id'] ?? 0) === $m2MaterialId
+        && (string) ($asyncLinkJson['material_code'] ?? '') === $m2MaterialCode
+        && (string) ($asyncLinkJson['material_unit'] ?? '') !== '',
+    'Picking a material in a row must return JSON with the linked material so the cell updates without a reload.'
+);
+materialTestCheck(
+    (int) $db->query('SELECT material_id FROM Tender_Boq_Items WHERE boq_item_id = ' . $boqMatchedId)->fetchColumn() === $m2MaterialId,
+    'The async row link must persist exactly like the form post.'
+);
+$asyncBadLinkResponse = $plugin->dispatch('tender.boq.material', [
+    'async' => '1',
+    'boq_item_id' => (string) $boqMatchedId,
+    'material_code' => 'NO-SUCH-CODE',
+]);
+$asyncBadLinkJson = json_decode((string) ($asyncBadLinkResponse->data['body'] ?? ''), true);
+materialTestCheck(
+    $asyncBadLinkResponse->type === 'raw'
+        && ($asyncBadLinkJson['ok'] ?? true) === false
+        && str_contains((string) ($asyncBadLinkJson['message'] ?? ''), 'NO-SUCH-CODE'),
+    'An unknown material code must come back as JSON so the row can show the reason instead of a 500 page.'
+);
+$asyncClearResponse = $plugin->dispatch('tender.boq.material', [
+    'async' => '1',
+    'boq_item_id' => (string) $boqMatchedId,
+    'clear' => '1',
+]);
+$asyncClearJson = json_decode((string) ($asyncClearResponse->data['body'] ?? ''), true);
+materialTestCheck(
+    ($asyncClearJson['ok'] ?? false) === true
+        && (int) ($asyncClearJson['material_id'] ?? -1) === 0
+        && (int) $db->query('SELECT COUNT(1) FROM Tender_Boq_Items WHERE boq_item_id = ' . $boqMatchedId . ' AND material_id IS NOT NULL')->fetchColumn() === 0,
+    'Clearing a row must unlink it and answer with material_id 0.'
+);
+// 一键新建父材料：名称/单位默认取清单项，编码留空自动生成，建完立即挂接。
+$boqRow = $db->query('SELECT item_name, unit FROM Tender_Boq_Items WHERE boq_item_id = ' . $boqMatchedId)->fetch();
+$createMaterialResponse = $plugin->dispatch('tender.boq.createMaterial', [
+    'async' => '1',
+    'boq_item_id' => (string) $boqMatchedId,
+]);
+$createMaterialJson = json_decode((string) ($createMaterialResponse->data['body'] ?? ''), true);
+$createdMaterialId = (int) ($createMaterialJson['material_id'] ?? 0);
+materialTestCheck(
+    $createMaterialResponse->type === 'raw'
+        && ($createMaterialJson['ok'] ?? false) === true
+        && ($createMaterialJson['created'] ?? 0) === 1
+        && $createdMaterialId > 0
+        && (string) ($createMaterialJson['material_name'] ?? '') === (string) $boqRow['item_name']
+        && (string) ($createMaterialJson['material_unit'] ?? '') === (string) $boqRow['unit']
+        && str_starts_with((string) ($createMaterialJson['material_code'] ?? ''), 'M-'),
+    'One-click parent creation must prefill the name and unit from the BOQ item, auto-code it, and link the row.'
+);
+materialTestCheck(
+    (int) $db->query('SELECT COUNT(1) FROM Materials WHERE project_id = 1 AND material_id = ' . $createdMaterialId)->fetchColumn() === 1
+        && (int) $db->query('SELECT material_id FROM Tender_Boq_Items WHERE boq_item_id = ' . $boqMatchedId)->fetchColumn() === $createdMaterialId,
+    'The created parent must exist in the catalogue and be linked to the BOQ item.'
+);
+$duplicateCreateResponse = $plugin->dispatch('tender.boq.createMaterial', [
+    'async' => '1',
+    'boq_item_id' => (string) $boqMatchedId,
+    'material_code' => (string) ($createMaterialJson['material_code'] ?? ''),
+]);
+$duplicateCreateJson = json_decode((string) ($duplicateCreateResponse->data['body'] ?? ''), true);
+materialTestCheck(
+    ($duplicateCreateJson['ok'] ?? true) === false
+        && (string) ($duplicateCreateJson['message'] ?? '') !== '',
+    'A duplicate material code must come back as a JSON error instead of a fatal page.'
+);
+// 一键新建 + 子材料组成：单位强制取清单单位，子材料随父材料一起落库。
+$childLeafId = $catalog->saveMaterial(1, ['material_code' => 'BL-BOQ-CHILD', 'material_name' => '清单子材料测试', 'unit' => 'kg']);
+$createWithChildren = $plugin->dispatch('tender.boq.createMaterial', [
+    'async' => '1',
+    'boq_item_id' => (string) $boqMatchedId,
+    'material_code' => 'M-BOQ-CHILDREN',
+    'unit' => '樘',
+    'children' => json_encode([['child_material_id' => $childLeafId, 'quantity' => '2.5']]),
+]);
+$createWithChildrenJson = json_decode((string) ($createWithChildren->data['body'] ?? ''), true);
+$parentWithChildrenId = (int) ($createWithChildrenJson['material_id'] ?? 0);
+materialTestCheck(
+    ($createWithChildrenJson['ok'] ?? false) === true
+        && ($createWithChildrenJson['created'] ?? 0) === 1
+        && (int) ($createWithChildrenJson['child_count'] ?? 0) === 1
+        && (string) ($createWithChildrenJson['material_unit'] ?? '') === (string) $boqRow['unit'],
+    'One-click creation must ignore a posted unit and keep the BOQ unit, then report the child count.'
+);
+materialTestCheck(
+    (string) $db->query('SELECT unit FROM Materials WHERE project_id = 1 AND material_id = ' . $parentWithChildrenId)->fetchColumn() === (string) $boqRow['unit']
+        && (int) $db->query('SELECT COUNT(1) FROM Material_Compositions WHERE project_id = 1 AND parent_material_id = ' . $parentWithChildrenId . ' AND child_material_id = ' . $childLeafId)->fetchColumn() === 1,
+    'The created parent must keep the BOQ unit and the child component must be inserted.'
+);
+$db->exec('DELETE FROM Material_Compositions WHERE project_id = 1 AND parent_material_id = ' . $parentWithChildrenId);
+$db->exec('UPDATE Tender_Boq_Items SET material_id = NULL WHERE boq_item_id = ' . $boqMatchedId);
+$catalog->deleteMaterial(1, $parentWithChildrenId);
+$catalog->deleteMaterial(1, $childLeafId);
+
+$db->exec('UPDATE Tender_Boq_Items SET material_id = NULL WHERE boq_item_id = ' . $boqMatchedId);
+$catalog->deleteMaterial(1, $createdMaterialId);
+
+$db->exec('UPDATE Tender_Boq_Items SET material_id = ' . $m2MaterialId . ' WHERE boq_item_id = ' . $boqMatchedId);
+
 $tenderPage = $plugin->dispatch('tender-list', []);
 materialTestCheck($tenderPage->type === 'view' && is_file((string) $tenderPage->viewPath), 'Tender lists should resolve their plugin view.');
 foreach ([
@@ -1859,15 +2205,24 @@ materialTestCheck(
     'Estimates quick entry must render the continuous-entry workbench (location bar, unit hint, status line, recent chips).'
 );
 $tenderHtml = renderMaterialTestView($tenderPage);
-$tenderComboCount = substr_count($tenderHtml, 'data-combo-select');
-$tenderItemCount = count($tenderPage->data['items']);
 materialTestCheck(
-    str_contains($tenderHtml, 'data-combo')
-        && str_contains($tenderHtml, 'data-combo-input')
-        && str_contains($tenderHtml, 'data-combo-options')
-        && str_contains($tenderHtml, 'name="material_id" data-combo-select required')
-        && $tenderComboCount === ($tenderItemCount > 0 ? $tenderItemCount + 1 : 1),
-    'Tender list entry and every edit form must render the searchable material picker backed by the native select.'
+    str_contains($tenderHtml, '导出原表导入')
+        && str_contains($tenderHtml, 'name="boq_file"')
+        && str_contains($tenderHtml, 'enctype="multipart/form-data"')
+        && str_contains($tenderHtml, 'material.tender.boq.import'),
+    'Tender page must offer the xlsx import entry for the customer BOQ.'
+);
+materialTestCheck(
+    str_contains($tenderHtml, '工作内容描述')
+        && str_contains($tenderHtml, 'name="seq_no"')
+        && str_contains($tenderHtml, 'name="item_code"')
+        && str_contains($tenderHtml, 'name="work_desc"')
+        && str_contains($tenderHtml, 'name="discipline_code"'),
+    'Tender page must expose the customer-BOQ columns (sequence, code, description, discipline).'
+);
+materialTestCheck(
+    str_contains($tenderHtml, '全部专业') && str_contains($tenderHtml, '按专业筛选'),
+    'Tender page must let users filter the BOQ by discipline.'
 );
 materialTestCheck(
     str_contains((string) file_get_contents(dirname(__DIR__) . '/public/assets/app.css'), '.combo.is-enhanced .combo-native')
@@ -2023,9 +2378,105 @@ materialTestCheck(
 );
 $tenderHtml = renderMaterialTestView($tenderPage);
 materialTestCheck(
-    str_contains($tenderHtml, 'CNY - 人民币')
-        && str_contains($tenderHtml, 'value="CNY" selected'),
-    'Tender forms should default to CNY and offer standardized currency choices.'
+    str_contains($tenderHtml, '专业 → 分组') && str_contains($tenderHtml, '不做换算'),
+    'Tender page must state the discipline→group layout and that the BOQ performs no unit conversion.'
+);
+materialTestCheck(
+    str_contains($tenderHtml, 'class="group-row"') && str_contains($tenderHtml, '小计'),
+    'Tender page must render each customer-BOQ group as a section row with its own subtotal.'
+);
+materialTestCheck(
+    str_contains($tenderHtml, 'id="boq-material-options"'),
+    'Tender page must expose one shared material datalist.'
+);
+materialTestCheck(
+    str_contains($tenderHtml, 'name="material_code"'),
+    'Tender page must let the create form name the parent material by code.'
+);
+materialTestCheck(
+    str_contains($tenderHtml, 'data-boq-autosave') && str_contains($tenderHtml, 'data-boq-pick=')
+        && str_contains($tenderHtml, 'data-boq-picker') && str_contains($tenderHtml, 'id="boq-material-data"')
+        && str_contains($tenderHtml, 'data-boq-search') && str_contains($tenderHtml, 'data-boq-create>')
+        && !str_contains($tenderHtml, 'name="material['),
+    'Tender page must open a searchable material picker per row and offer one-click parent creation, not a batch form.'
+);
+materialTestCheck(
+    substr_count($tenderHtml, 'csrf_token') <= 20,
+    'Tender page must not repeat a CSRF token per row: forms live outside the table.'
+);
+// 导入模板：多工作表，表名满足导入识别规则，列头与解析映射一致。
+$templateResponse = $plugin->dispatch('tender.boq.template', []);
+$templateWorkbookXml = materialTestXlsxPart($templateResponse, 'xl/workbook.xml');
+$templateSheetXml = materialTestXlsxPart($templateResponse, 'xl/worksheets/sheet2.xml');
+$templateBody = (string) ($templateResponse->data['body'] ?? '');
+$templatePath = tempnam(sys_get_temp_dir(), 'boq-template-');
+file_put_contents($templatePath, $templateBody);
+$templateReader = new \ProjectO\Modules\MaterialManagement\TenderBoqXlsxReader($templatePath);
+$templateSheets = $templateReader->sheetNames();
+unset($templateReader);
+@unlink($templatePath);
+materialTestCheck(
+    $templateResponse->type === 'download'
+        && str_contains((string) ($templateResponse->data['filename'] ?? ''), '模板')
+        && substr_count($templateWorkbookXml, '<sheet name=') === 6
+        && in_array('装饰工程分部分项', $templateSheets, true)
+        && in_array('填写说明', $templateSheets, true)
+        && str_contains($templateSheetXml, '清单序号')
+        && str_contains($templateSheetXml, '项目编码')
+        && str_contains($templateSheetXml, '工作内容描述')
+        && $boqService->disciplineForSheetName('装饰工程分部分项') === 'decor'
+        && $boqService->disciplineForSheetName('电气工程分部分项') === 'elec',
+    'The import template must ship one 分部分项 sheet per discipline with the exact parse headers.'
+);
+
+// 主题约束：弹层样式必须走 token，暗黑模式下不允许出现写死的浅色底/边框。
+$boqCss = (string) file_get_contents(dirname(__DIR__) . '/public/assets/app.css');
+$boqCssBlock = substr($boqCss, (int) strpos($boqCss, '.boq-pick {'));
+materialTestCheck(
+    str_contains($boqCssBlock, '.boq-picker-dialog')
+        && str_contains($boqCssBlock, 'background: var(--surface-0)')
+        && str_contains($boqCssBlock, 'background: var(--backdrop)')
+        && preg_match('/#[0-9a-f]{3,8}\b/i', $boqCssBlock) === 0,
+    'The BOQ picker styles must use theme tokens so dark mode stays legible.'
+);
+
+preg_match('#id="boq-material-data">(.*?)</script>#s', $tenderHtml, $pickerDataMatch);
+$pickerData = json_decode((string) ($pickerDataMatch[1] ?? ''), true);
+materialTestCheck(
+    is_array($pickerData)
+        && is_array($pickerData['parents'] ?? null)
+        && is_array($pickerData['leaves'] ?? null)
+        && array_reduce((array) ($pickerData['parents'] ?? []), static fn (bool $ok, array $row): bool => $ok && (int) $row[6] > 0, true)
+        && array_reduce((array) ($pickerData['leaves'] ?? []), static fn (bool $ok, array $row): bool => $ok && (int) $row[6] === 0, true),
+    'The picker data must split parent materials (with children) from leaf candidates for the child list.'
+);
+
+materialTestCheck(
+    str_contains($tenderHtml, 'class="panel boq-manual-add"')
+        && !preg_match('/class="panel boq-manual-add"[^>]*\bopen\b/', $tenderHtml)
+        && str_contains($tenderHtml, 'boq-template-form')
+        && str_contains($tenderHtml, '下载导入模板'),
+    'The manual add form must start collapsed and the import panel must offer the template download.'
+);
+
+materialTestCheck(
+    str_contains($tenderHtml, 'material-cell is-linked')
+        && str_contains($tenderHtml, 'boq-linked-badge')
+        && str_contains((string) file_get_contents(dirname(__DIR__) . '/public/assets/app.css'), '.material-cell.is-linked'),
+    'A linked BOQ row must render the green linked state and badge, with matching styles.'
+);
+
+materialTestCheck(
+    str_contains($tenderHtml, '父材料关联进度'),
+    'Tender page must show parent-material coverage.'
+);
+materialTestCheck(
+    str_contains($tenderHtml, 'name="floor_id"'),
+    'Tender page must let items carry a floor.'
+);
+materialTestCheck(
+    !str_contains($tenderHtml, 'content_coefficient'),
+    'Tender page must not expose a content coefficient: unit equality makes quantity identical.'
 );
 
 $_SERVER['REQUEST_METHOD'] = 'GET';

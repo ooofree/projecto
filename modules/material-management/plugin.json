@@ -49,7 +49,14 @@
         "POST material.estimate.export": "estimate.export",
         "POST material.demand.export": "demand.export",
         "POST material.tender.save": "tender.save",
-        "POST material.tender.delete": "tender.delete"
+        "POST material.tender.delete": "tender.delete",
+        "POST material.tender.boq.import": "tender.boq.import",
+        "POST material.tender.boq.template": "tender.boq.template",
+        "POST material.tender.boq.save": "tender.boq.save",
+        "POST material.tender.boq.delete": "tender.boq.delete",
+        "POST material.tender.boq.material": "tender.boq.material",
+        "POST material.tender.boq.create-material": "tender.boq.createMaterial",
+        "POST material.tender.boq.materials": "tender.boq.materials"
     },
     "assets": [
         "sample-coverage.js"
