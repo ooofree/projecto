@@ -2615,13 +2615,7 @@ body.is-modal-open {
     border-radius: 4px;
 }
 
-/* 导入区：导入按钮与模板下载并排；手工新增默认折叠。 */
-.boq-import-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
+/* 手工新增默认折叠。 */
 .boq-manual-add > .boq-manual-summary {
     display: flex;
     align-items: baseline;
@@ -2646,4 +2640,41 @@ body.is-modal-open {
 
 .boq-manual-add > .boq-manual-summary .muted {
     font-size: .75rem;
+}
+
+/* 招标清单顶部信息卡片：进度与导入并排，紧凑占位，窄屏堆叠。 */
+.boq-top-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 14px 0;
+}
+.boq-info-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.boq-card-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 4px 0 2px;
+}
+.boq-card-file {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: .75rem;
+    color: var(--text-muted);
+}
+.boq-card-file input[type="file"] {
+    font-size: .75rem;
+}
+.boq-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+@media (max-width: 660px) {
+    .boq-top-cards { grid-template-columns: 1fr; }
 }

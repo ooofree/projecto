@@ -12,6 +12,7 @@
 
     const search = document.getElementById('material-search');
     const categorySelect = document.getElementById('material-category');
+    const kindSelect = document.getElementById('material-kind');
     const countLabel = document.getElementById('material-count');
     const totalLabel = workspace.querySelector('[data-material-total]');
     const noMatch = document.getElementById('materials-no-match');
@@ -98,10 +99,12 @@
     // ---- filtering -------------------------------------------------------
     const applyFilter = () => {
         const query = search ? search.value.trim().toLocaleLowerCase() : '';
+        const kind = kindSelect ? kindSelect.value : '';
         let visible = 0;
         for (const row of rows) {
             const matches = (row.dataset.search ?? '').includes(query)
-                && (selectedCategory === '' || row.dataset.category === selectedCategory);
+                && (selectedCategory === '' || row.dataset.category === selectedCategory)
+                && (kind === '' || row.dataset.kind === kind);
             row.hidden = !matches;
             if (matches) visible++;
         }
@@ -850,6 +853,9 @@
     if (search) search.addEventListener('input', applyFilter);
     if (categorySelect) {
         categorySelect.addEventListener('change', () => selectCategory(categorySelect.value));
+    }
+    if (kindSelect) {
+        kindSelect.addEventListener('change', applyFilter);
     }
     if (rail) {
         rail.addEventListener('click', event => {
@@ -2587,5 +2593,164 @@ for (const search of document.querySelectorAll('[data-list-search]')) {
 
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && !picker.hidden) close();
+    });
+})();
+
+// BOQ row editing: the edit button loads the record, the dialog saves it back
+// in place (same column validation as the manual create form).
+(() => {
+    const dialog = document.querySelector('[data-boq-edit-dialog]');
+    const panel = document.querySelector('[data-boq-autosave]');
+    if (!dialog || !panel) return;
+
+    const form = dialog.querySelector('[data-boq-edit-form]');
+    const errorBox = dialog.querySelector('[data-boq-edit-error]');
+    const csrf = panel.dataset.csrf || '';
+    const fields = [
+        'boq_item_id', 'discipline_code', 'seq_no', 'item_code', 'item_name', 'unit',
+        'quantity', 'unit_price', 'floor_id', 'group_path', 'work_desc', 'remark', 'material_id',
+    ];
+    let row = null;
+    let original = {};
+
+    const post = async (action, payload) => {
+        const body = new FormData();
+        body.set('csrf_token', csrf);
+        body.set('action', action);
+        body.set('async', '1');
+        Object.entries(payload).forEach(([key, value]) => body.set(key, String(value)));
+        const response = await fetch(window.location.href, {
+            method: 'POST',
+            body,
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        });
+        const data = await response.json().catch(() => null);
+        if (!data || data.ok !== true) {
+            throw new Error(data && data.message ? data.message : '保存失败，请刷新后重试。');
+        }
+        return data;
+    };
+
+    const showError = (message) => {
+        errorBox.textContent = message || '';
+        errorBox.hidden = !message;
+    };
+
+    const fill = (item) => {
+        fields.forEach((name) => {
+            const field = form.elements[name];
+            if (!field) return;
+            let value = item[name] ?? '';
+            if (name === 'discipline_code') {
+                value = String(value || '');
+            } else if (name === 'floor_id') {
+                value = item.floor_id ? String(item.floor_id) : '';
+            } else if (name === 'group_path' || name === 'work_desc' || name === 'remark') {
+                value = String(value || '');
+            } else if (name === 'material_id') {
+                value = item.material_id ? String(item.material_id) : '';
+            }
+            field.value = value;
+        });
+    };
+
+    const cellText = (index, text) => {
+        const cell = row ? row.children[index] : null;
+        if (cell) cell.textContent = text;
+    };
+
+    const money = (value) => Number(value || 0).toLocaleString('zh-CN', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    });
+
+    const escapeHtml = (value) => String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const apply = (item) => {
+        cellText(0, String(item.seq_no ?? ''));
+        const codeCell = row.children[1];
+        if (codeCell) {
+            const code = codeCell.querySelector('code');
+            if (code) code.textContent = String(item.item_code || '');
+        }
+        const nameCell = row.children[2];
+        if (nameCell) {
+            const strong = nameCell.querySelector('strong');
+            if (strong) strong.textContent = String(item.item_name || '');
+        }
+        const descCell = row.children[3];
+        if (descCell) {
+            descCell.innerHTML = item.work_desc
+                ? escapeHtml(item.work_desc).replace(/\n/g, '<br>')
+                : '<span class="muted">—</span>';
+        }
+        cellText(4, String(item.unit || ''));
+        cellText(5, String(item.quantity ?? ''));
+        cellText(6, String(item.unit_price ?? ''));
+        cellText(7, money(Number(item.quantity || 0) * Number(item.unit_price || 0)));
+        cellText(9, item.floor_name || item.floor_number || '—');
+        cellText(10, item.remark || '—');
+    };
+
+    const close = () => {
+        if (dialog.open) dialog.close();
+        row = null;
+        original = {};
+    };
+
+    panel.addEventListener('click', async (event) => {
+        const button = event.target.closest('[data-boq-edit]');
+        if (!button) return;
+        event.preventDefault();
+        row = button.closest('tr[data-boq-row]');
+        if (!row) return;
+        showError('');
+        dialog.showModal();
+        try {
+            const payload = await post('material.tender.boq.item', { boq_item_id: row.dataset.boqRow });
+            original = { ...payload.item };
+            fill(payload.item);
+            form.elements['item_name'].focus();
+        } catch (error) {
+            showError(error instanceof Error ? error.message : '读取清单项失败，请刷新后重试。');
+        }
+    });
+
+    dialog.querySelector('[data-boq-edit-close]').addEventListener('click', close);
+    dialog.addEventListener('cancel', (event) => {
+        event.preventDefault();
+        close();
+    });
+
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (!row) return;
+        const submit = form.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        showError('');
+        const payload = {};
+        fields.forEach((name) => {
+            if (form.elements[name]) payload[name] = form.elements[name].value;
+        });
+        try {
+            const data = await post('material.tender.boq.save', payload);
+            const item = data.item || {};
+            const moved = String(item.discipline_code || '') !== String(original.discipline_code || '')
+                || String(item.group_path || '') !== String(original.group_path || '');
+            close();
+            if (moved) {
+                window.location.reload();
+                return;
+            }
+            apply(item);
+        } catch (error) {
+            showError(error instanceof Error ? error.message : '保存失败，请重试。');
+        } finally {
+            submit.disabled = false;
+        }
     });
 })();

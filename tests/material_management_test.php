@@ -299,8 +299,8 @@ $db->exec(
     )'
 );
 foreach ([
-    ['archi', '建筑', 1], ['struc', '结构', 2], ['elec', '电气', 3], ['elv', '弱电', 4],
-    ['hvac', '暖通', 5], ['plumb', '给排水', 6], ['decor', '装饰', 7],
+    ['decor', '装饰', 1], ['archi', '建筑', 2], ['struc', '结构', 3], ['elec', '电气', 4],
+    ['elv', '弱电', 5], ['hvac', '暖通', 6], ['plumb', '给排水', 7],
 ] as [$code, $name, $order]) {
     $db->prepare('INSERT INTO Disciplines (discipline_code, discipline_name, display_order) VALUES (?, ?, ?)')
         ->execute([$code, $name, $order]);
@@ -1872,6 +1872,11 @@ materialTestCheck($estimatePage->type === 'view' && is_file((string) $estimatePa
 // Parent-material binding: one BOQ item holds one parent material, unit equality
 // is a hard rule, and a mismatched unit must be rejected rather than converted.
 $boqService = new \ProjectO\Modules\MaterialManagement\TenderBoqService($db);
+$orderedDisciplines = array_column($boqService->disciplines(), 'discipline_code');
+materialTestCheck(
+    $orderedDisciplines === ['decor', 'archi', 'struc', 'elec', 'elv', 'hvac', 'plumb'],
+    'Disciplines must order 装饰 first, then 建筑/结构/电气/弱电/暖通/给排水.'
+);
 $m2MaterialId = (int) $db->query("SELECT material_id FROM Materials WHERE project_id = 1 AND unit = 'm2' AND material_code IS NOT NULL AND material_code <> '' LIMIT 1")->fetchColumn();
 materialTestCheck($m2MaterialId > 0, 'Fixture must include an m2-measured material.');
 $boqMatchedId = (int) $boqService->saveItem(1, [
@@ -2162,6 +2167,58 @@ $catalog->deleteMaterial(1, $createdMaterialId);
 
 $db->exec('UPDATE Tender_Boq_Items SET material_id = ' . $m2MaterialId . ' WHERE boq_item_id = ' . $boqMatchedId);
 
+// 行内编辑：详情回填 + 异步保存 + 校验错误走 JSON。
+$itemDetailResponse = $plugin->dispatch('tender.boq.item', ['boq_item_id' => (string) $boqMatchedId]);
+$itemDetailJson = json_decode((string) ($itemDetailResponse->data['body'] ?? ''), true);
+materialTestCheck(
+    $itemDetailResponse->type === 'raw'
+        && ($itemDetailJson['ok'] ?? false) === true
+        && (int) ($itemDetailJson['item']['boq_item_id'] ?? 0) === $boqMatchedId
+        && (string) ($itemDetailJson['item']['item_name'] ?? '') === (string) $boqRow['item_name']
+        && (string) ($itemDetailJson['item']['discipline_code'] ?? '') !== ''
+        && array_key_exists('work_desc', $itemDetailJson['item'] ?? []),
+    'The edit dialog must be able to read every editable field of a BOQ item as JSON.'
+);
+$editSaveResponse = $plugin->dispatch('tender.boq.save', [
+    'async' => '1',
+    'boq_item_id' => (string) $boqMatchedId,
+    'discipline_code' => (string) ($itemDetailJson['item']['discipline_code'] ?? 'decor'),
+    'seq_no' => (string) (int) ($itemDetailJson['item']['seq_no'] ?? 1),
+    'item_code' => (string) $itemDetailJson['item']['item_code'],
+    'item_name' => '编辑后的清单项名称',
+    'unit' => (string) $boqRow['unit'],
+    'quantity' => '9.5',
+    'unit_price' => '12.34',
+    'material_id' => (string) $m2MaterialId,
+]);
+$editSaveJson = json_decode((string) ($editSaveResponse->data['body'] ?? ''), true);
+materialTestCheck(
+    ($editSaveJson['ok'] ?? false) === true
+        && (string) ($editSaveJson['item']['item_name'] ?? '') === '编辑后的清单项名称'
+        && (float) ($editSaveJson['item']['quantity'] ?? 0) === 9.5
+        && (int) $db->query('SELECT COUNT(1) FROM Tender_Boq_Items WHERE boq_item_id = ' . $boqMatchedId . " AND item_name = '编辑后的清单项名称' AND quantity = 9.5")->fetchColumn() === 1,
+    'Editing a BOQ row must save asynchronously and return the updated record for in-place refresh.'
+);
+$editUnitMismatchResponse = $plugin->dispatch('tender.boq.save', [
+    'async' => '1',
+    'boq_item_id' => (string) $boqMatchedId,
+    'discipline_code' => (string) ($itemDetailJson['item']['discipline_code'] ?? 'decor'),
+    'seq_no' => (string) (int) ($itemDetailJson['item']['seq_no'] ?? 1),
+    'item_code' => (string) $itemDetailJson['item']['item_code'],
+    'item_name' => '单位冲突尝试',
+    'unit' => '台',
+    'quantity' => '1',
+    'unit_price' => '1',
+    'material_id' => (string) $m2MaterialId,
+]);
+$editUnitMismatchJson = json_decode((string) ($editUnitMismatchResponse->data['body'] ?? ''), true);
+materialTestCheck(
+    ($editUnitMismatchJson['ok'] ?? true) === false
+        && str_contains((string) ($editUnitMismatchJson['message'] ?? ''), '单位'),
+    'Editing the unit away from the linked material must fail with a readable JSON message.'
+);
+$db->exec("UPDATE Tender_Boq_Items SET item_name = '关联测试材料项', quantity = 3 WHERE boq_item_id = " . $boqMatchedId);
+
 $tenderPage = $plugin->dispatch('tender-list', []);
 materialTestCheck($tenderPage->type === 'view' && is_file((string) $tenderPage->viewPath), 'Tender lists should resolve their plugin view.');
 foreach ([
@@ -2176,6 +2233,18 @@ foreach ([
         "Material-management page should render its expected heading: {$expectedHeading}."
     );
 }
+$tenderHtml = renderMaterialTestView($tenderPage);
+materialTestCheck(
+    !str_contains($tenderHtml, '材料维度成本汇总') && str_contains($tenderHtml, '父材料关联进度'),
+    'Material cost summary must move off the tender list page; the parent-material coverage panel stays.'
+);
+$costSummaryPage = $plugin->dispatch('material-cost-summary', []);
+materialTestCheck($costSummaryPage->type === 'view' && is_file((string) $costSummaryPage->viewPath), 'Material cost summary should resolve its dedicated plugin view.');
+$costSummaryHtml = renderMaterialTestView($costSummaryPage);
+materialTestCheck(
+    str_contains($costSummaryHtml, '材料成本汇总') && str_contains($costSummaryHtml, '材料维度成本汇总'),
+    'Dedicated cost summary page should render its heading and the material-dimension summary table.'
+);
 $estimateHtml = renderMaterialTestView($estimatePage);
 materialTestCheck(
     str_contains($estimateHtml, '快速录入')
@@ -2206,7 +2275,7 @@ materialTestCheck(
 );
 $tenderHtml = renderMaterialTestView($tenderPage);
 materialTestCheck(
-    str_contains($tenderHtml, '导出原表导入')
+    str_contains($tenderHtml, '清单导入')
         && str_contains($tenderHtml, 'name="boq_file"')
         && str_contains($tenderHtml, 'enctype="multipart/form-data"')
         && str_contains($tenderHtml, 'material.tender.boq.import'),
@@ -2221,8 +2290,9 @@ materialTestCheck(
     'Tender page must expose the customer-BOQ columns (sequence, code, description, discipline).'
 );
 materialTestCheck(
-    str_contains($tenderHtml, '全部专业') && str_contains($tenderHtml, '按专业筛选'),
-    'Tender page must let users filter the BOQ by discipline.'
+    str_contains($tenderHtml, '全部专业') && str_contains($tenderHtml, '按专业筛选')
+        && str_contains($tenderHtml, 'name="discipline"'),
+    'Tender filter form must submit the discipline as GET field discipline.'
 );
 materialTestCheck(
     str_contains((string) file_get_contents(dirname(__DIR__) . '/public/assets/app.css'), '.combo.is-enhanced .combo-native')
@@ -2452,6 +2522,14 @@ materialTestCheck(
 );
 
 materialTestCheck(
+    str_contains($tenderHtml, 'data-boq-edit-dialog')
+        && str_contains($tenderHtml, 'data-boq-edit="' . $boqMatchedId . '"')
+        && str_contains($tenderHtml, 'data-boq-row="' . $boqMatchedId . '"')
+        && str_contains((string) file_get_contents(dirname(__DIR__) . '/public/assets/app.js'), 'material.tender.boq.item'),
+    'Every BOQ row must expose an edit button backed by the detail endpoint and a shared edit dialog.'
+);
+
+materialTestCheck(
     str_contains($tenderHtml, 'class="panel boq-manual-add"')
         && !preg_match('/class="panel boq-manual-add"[^>]*\bopen\b/', $tenderHtml)
         && str_contains($tenderHtml, 'boq-template-form')
@@ -2485,6 +2563,7 @@ foreach ([
     'quotations' => '材料报价',
     'samples' => '样品跟踪',
     'tender-list' => '招标清单',
+    'material-cost-summary' => '材料成本汇总',
     'demand-summary' => '子材料数量汇总',
 ] as $page => $heading) {
     $_GET = ['page' => $page];

@@ -182,6 +182,15 @@ foreach ($materials as $material) {
                     <option value="0">未分类</option>
                 </select>
             </label>
+            <label class="material-toolbar-kind">
+                角色
+                <select id="material-kind">
+                    <option value="">全部角色</option>
+                    <option value="process">工序型</option>
+                    <option value="assembly">定制项</option>
+                    <option value="child">子材料</option>
+                </select>
+            </label>
             <span class="toolbar-count" id="material-count" data-unit=" 项材料" aria-live="polite"><?= count($materials) ?> 项材料</span>
             <form method="post" action="" id="material-export-form" class="inline-form toolbar-export">
                 <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
@@ -213,10 +222,25 @@ foreach ($materials as $material) {
                         $material['category_name'] ?? '',
                     ]);
                     ?>
+                    <?php
+                    $childCount = (int) ($material['child_count'] ?? 0);
+                    $parentCount = (int) ($material['parent_count'] ?? 0);
+                    if ($childCount > 0) {
+                        $role = 'assembly';
+                        $roleLabel = '定制项';
+                    } elseif ($parentCount > 0) {
+                        $role = 'child';
+                        $roleLabel = '子材料';
+                    } else {
+                        $role = 'process';
+                        $roleLabel = '工序型';
+                    }
+                    ?>
                     <tr class="material-row"
                         data-material-id="<?= (int) $material['material_id'] ?>"
                         data-search="<?= $escape(mb_strtolower($searchText, 'UTF-8')) ?>"
-                        data-category="<?= (int) ($material['category_id'] ?? 0) ?>">
+                        data-category="<?= (int) ($material['category_id'] ?? 0) ?>"
+                        data-kind="<?= $escape($role) ?>">
                         <td class="material-cell-code"><span class="report-code"><?= $escape($material['material_code'] ?: '—') ?></span></td>
                         <td class="material-cell-main">
                             <span class="material-primary"><?= $escape($material['material_name']) ?></span>
@@ -228,7 +252,7 @@ foreach ($materials as $material) {
                         <td class="material-cell-category"><?= $escape($material['category_name'] ?? '未分类') ?></td>
                         <td class="material-cell-unit"><?= $escape($material['unit']) ?></td>
                         <td class="material-cell-status">
-                            <?php $childCount = (int) ($material['child_count'] ?? 0); ?>
+                            <span class="status-badge <?= $role === 'process' ? 'is-amber' : 'is-neutral' ?>"><?= $escape($roleLabel) ?></span>
                             <?php if (($material['sample_required'] ?? 'required') === 'exempt'): ?>
                                 <span class="status-badge is-neutral">无需送样</span>
                             <?php else: ?>

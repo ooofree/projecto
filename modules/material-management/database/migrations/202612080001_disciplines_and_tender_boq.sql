@@ -17,13 +17,13 @@ CREATE TABLE IF NOT EXISTS `Disciplines` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT IGNORE INTO `Disciplines` (`discipline_code`, `discipline_name`, `display_order`) VALUES
-  ('archi', '建筑', 1),
-  ('struc', '结构', 2),
-  ('elec', '电气', 3),
-  ('elv', '弱电', 4),
-  ('hvac', '暖通', 5),
-  ('plumb', '给排水', 6),
-  ('decor', '装饰', 7);
+  ('decor', '装饰', 1),
+  ('archi', '建筑', 2),
+  ('struc', '结构', 3),
+  ('elec', '电气', 4),
+  ('elv', '弱电', 5),
+  ('hvac', '暖通', 6),
+  ('plumb', '给排水', 7);
 
 -- ② Tender_Unit_Projects：单位工程。甲方限价、措施费、税金均按单位工程计算，
 --    所以对比口径必须落在这层，不能只到专业。discipline_code 为核算主专业。

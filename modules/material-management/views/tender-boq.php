@@ -2,9 +2,9 @@
 ob_start();
 require __DIR__ . '/_nav.php';
 
-/** 专业下拉选项（共享字典，避免手输专业名）。 */
-$renderDisciplineSelect = static function (array $disciplines, ?string $selected, bool $blank = false) use ($escape): string {
-    $html = '<select name="discipline_code"' . ($blank ? '' : ' required') . '>';
+/** 专业下拉选项（共享字典，避免手输专业名）。保存/编辑表单用 discipline_code，筛选表单用 discipline。 */
+$renderDisciplineSelect = static function (array $disciplines, ?string $selected, bool $blank = false, string $name = 'discipline_code') use ($escape): string {
+    $html = '<select name="' . $escape($name) . '"' . ($blank ? '' : ' required') . '>';
     if ($blank) {
         $html .= '<option value="">全部专业</option>';
     }
@@ -51,140 +51,38 @@ $amountPercent = $allAmount > 0 ? ($linkedAmount / $allAmount * 100) : 0;
     </div>
 </section>
 
-<section class="panel">
-    <div class="panel-heading">
-        <h2>父材料关联进度</h2>
-        <span class="muted">已关联 <?= $linkedItems ?> / <?= $allItems ?> 项 · 金额覆盖 <?= number_format($amountPercent, 1) ?>%</span>
-    </div>
-    <p class="muted" style="margin:0">
-        已关联 <?= $escape(number_format($linkedAmount, 2)) ?> 元，清单合计 <?= $escape(number_format($allAmount, 2)) ?> 元。
-        拆除、垃圾外运这类项目也要在材料表里建成「工序型父材料」（BOM 只放人工与机械），
-        这样它的实际消耗才能录进来并参与对比。
-    </p>
-</section>
-
-<?php
-// 材料维度汇总：对比单元是材料。缺数据一律显示「未知」，不按 0 计。
-$summaryRows = $summary['rows'] ?? [];
-$summaryTotals = $summary['totals'] ?? [];
-$statusLabels = [
-    'unpriced' => ['未组价', 'badge-warning'],
-    'uncollected' => ['未归集实际', 'badge-muted'],
-    'collected' => ['已归集', 'badge-success'],
-];
-$renderMoney = static function ($value) use ($escape): string {
-    return $value === null ? '<span class="muted">未知</span>' : $escape(number_format((float) $value, 2));
-};
-$renderNumber = static function ($value, int $decimals = 2) use ($escape): string {
-    return $value === null ? '<span class="muted">未知</span>' : $escape(number_format((float) $value, $decimals));
-};
-?>
-<section class="panel">
-    <div class="panel-heading">
-        <h2>材料维度成本汇总</h2>
-        <span class="muted">
-            <?= count($summaryRows) ?> 条材料 · 未组价 <?= (int) ($summary['unpriced_count'] ?? 0) ?>
-            · 未归集实际 <?= (int) ($summary['uncollected_count'] ?? 0) ?>
+<section class="boq-top-cards">
+    <div class="stat boq-info-card">
+        <span class="stat-label">父材料关联进度</span>
+        <span class="stat-value">已关联 <?= $linkedItems ?> / <?= $allItems ?> 项</span>
+        <span class="stat-foot">
+            金额覆盖 <?= number_format($amountPercent, 1) ?>% · 关联 <?= $escape(number_format($linkedAmount, 2)) ?> / 合计 <?= $escape(number_format($allAmount, 2)) ?> 元
+            · <a href="?page=material-cost-summary">材料成本汇总 →</a>
         </span>
     </div>
-    <p class="muted" style="margin:0 0 12px">
-        对比单元是<b>材料</b>：清单只用来按父材料归档收入，不在空间、清单项上再做分摊。
-        目标成本为组价的<b>成本价口径</b>（Σ 数量×单价，不含管理费、利润、税），与实际成本同口径；
-        清单收入是甲方综合单价，两者并列展示、不直接相减。
-    </p>
-    <?php if ($summaryRows === []): ?>
-        <p class="empty-state">还没有可汇总的材料：先在清单里关联父材料。</p>
-    <?php else: ?>
-        <div class="table-scroll">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>分类</th>
-                        <th>材料编码</th>
-                        <th>父材料</th>
-                        <th>单位</th>
-                        <th class="numeric">清单项</th>
-                        <th class="numeric">清单量</th>
-                        <th class="numeric">清单收入</th>
-                        <th class="numeric">组价单价</th>
-                        <th class="numeric">目标成本</th>
-                        <th class="numeric">实际（本材料）</th>
-                        <th class="numeric">子件已发生</th>
-                        <th>状态</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($summaryRows as $row): ?>
-                        <?php [$label, $badge] = $statusLabels[$row['status']] ?? ['未知', 'badge-muted']; ?>
-                        <tr>
-                            <td><span class="muted"><?= $escape($row['category_name']) ?></span></td>
-                            <td><?= $escape($row['material_code']) ?></td>
-                            <td><?= $escape($row['material_name']) ?></td>
-                            <td><?= $escape($row['unit']) ?></td>
-                            <td class="numeric"><?= $row['boq_items'] === null ? '<span class="muted">—</span>' : (int) $row['boq_items'] ?></td>
-                            <td class="numeric"><?= $renderNumber($row['boq_qty'], 2) ?></td>
-                            <td class="numeric"><?= $renderMoney($row['income']) ?></td>
-                            <td class="numeric"><?= $renderMoney($row['unit_cost']) ?></td>
-                            <td class="numeric"><?= $renderMoney($row['target_cost']) ?></td>
-                            <td class="numeric"><?= $renderMoney($row['actual_cost']) ?></td>
-                            <td class="numeric"><?= $renderMoney($row['child_actual']) ?></td>
-                            <td><span class="badge <?= $badge ?>"><?= $escape($label) ?></span></td>
-                        </tr>
-                    <?php endforeach; ?>
-                </tbody>
-                <tfoot>
-                    <tr>
-                        <th colspan="6">合计</th>
-                        <th class="numeric"><?= $renderMoney($summaryTotals['income'] ?? null) ?></th>
-                        <th class="numeric muted">—</th>
-                        <th class="numeric"><?= $renderMoney($summaryTotals['target'] ?? null) ?></th>
-                        <th class="numeric"><?= $renderMoney($summaryTotals['actual'] ?? null) ?></th>
-                        <th class="numeric"><?= $renderMoney($summaryTotals['child_actual'] ?? null) ?></th>
-                        <th></th>
-                    </tr>
-                </tfoot>
-            </table>
-        </div>
-    <?php endif; ?>
-    <p class="muted" style="margin:12px 0 0">
-        未挂材料的清单：<?= (int) ($summary['unlinked']['items'] ?? 0) ?> 项 ·
-        <?= $escape(number_format((float) ($summary['unlinked']['income'] ?? 0), 2)) ?> 元（不计入任何材料）。
-        未被清单引用的材料：<?= (int) ($summary['unreferenced_materials'] ?? 0) ?> 条。
-        子件已发生是子材料的实际成本合计，单列展示、不折算进父材料，避免用批次金额反推单价造成失真。
-    </p>
-</section>
-
-<section class="panel">
-    <div class="panel-heading">
-        <h2>导出原表导入</h2>
-        <span class="muted">支持 .xlsx；一个工作表对应一个专业</span>
+    <div class="stat boq-info-card">
+        <span class="stat-label">清单导入</span>
+        <?php if (!$canEdit): ?>
+            <span class="stat-foot">你没有招标清单的编辑权限。</span>
+        <?php else: ?>
+            <form method="post" enctype="multipart/form-data" class="boq-card-form">
+                <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+                <input type="hidden" name="action" value="material.tender.boq.import">
+                <label class="boq-card-file">清单文件（.xlsx）
+                    <input type="file" name="boq_file" accept=".xlsx" required>
+                </label>
+                <div class="boq-card-actions">
+                    <button class="button button-primary" type="submit">导入清单</button>
+                    <button class="button button-secondary" type="submit" form="boq-template-form">下载导入模板</button>
+                </div>
+            </form>
+            <form method="post" id="boq-template-form">
+                <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+                <input type="hidden" name="action" value="material.tender.boq.template">
+            </form>
+            <span class="stat-foot">按工作表名识别专业；重复导入按编码幂等更新，导入后需在清单挂接父材料。</span>
+        <?php endif; ?>
     </div>
-    <?php if (!$canEdit): ?>
-        <p class="empty-state">你没有招标清单的编辑权限。</p>
-    <?php else: ?>
-        <form method="post" enctype="multipart/form-data" class="form-grid">
-            <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
-            <input type="hidden" name="action" value="material.tender.boq.import">
-            <label class="field-wide">清单文件（.xlsx）
-                <input type="file" name="boq_file" accept=".xlsx" required>
-            </label>
-            <div class="field-wide">
-                <p class="muted" style="margin:0">
-                    按工作表名自动识别专业（装饰/电气/给排水/弱电/暖通），表名需同时含「分部分项」与专业词。
-                    未识别的工作表会被跳过并提示，不写入数据。重复导入按项目编码幂等更新，不会产生重复行。
-                    导入后材料为空，需要在下方按专业挂接父材料。
-                </p>
-            </div>
-            <div class="field-wide boq-import-actions">
-                <button class="button button-primary" type="submit">导入清单</button>
-                <button class="button button-secondary" type="submit" form="boq-template-form">下载导入模板</button>
-            </div>
-        </form>
-        <form method="post" id="boq-template-form">
-            <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
-            <input type="hidden" name="action" value="material.tender.boq.template">
-        </form>
-    <?php endif; ?>
 </section>
 
 <?php if ($canEdit): ?>
@@ -232,7 +130,7 @@ $renderNumber = static function ($value, int $decimals = 2) use ($escape): strin
 
     <form method="get" class="inline-form" style="margin-bottom:12px">
         <input type="hidden" name="page" value="tender-list">
-        <label>按专业筛选<?= $renderDisciplineSelect($disciplines, $filterDiscipline !== '' ? $filterDiscipline : null, true) ?></label>
+        <label>按专业筛选<?= $renderDisciplineSelect($disciplines, $filterDiscipline !== '' ? $filterDiscipline : null, true, 'discipline') ?></label>
         <button class="button button-secondary" type="submit">筛选</button>
     </form>
 
@@ -296,7 +194,7 @@ $renderNumber = static function ($value, int $decimals = 2) use ($escape): strin
                                 </th>
                             </tr>
                             <?php foreach ($groupItems as $item): ?>
-                                <tr>
+                                <tr data-boq-row="<?= (int) $item['boq_item_id'] ?>">
                                     <td><?= (int) $item['seq_no'] ?></td>
                                     <td><code><?= $escape($item['item_code']) ?></code></td>
                                     <td><strong><?= $escape($item['item_name']) ?></strong></td>
@@ -312,7 +210,7 @@ $renderNumber = static function ($value, int $decimals = 2) use ($escape): strin
                                         <?php if ($canEdit): ?><button class="button boq-pick" type="button" data-boq-pick="<?= (int) $item['boq_item_id'] ?>"><?= $item['material_id'] !== null ? '换材料' : '选择材料' ?></button><span class="boq-save-state" data-boq-state aria-live="polite"></span><?php endif; ?></td>
                                     <td class="muted"><?= $escape(($item['floor_name'] ?? null) !== null && $item['floor_name'] !== '' ? $item['floor_name'] : (($item['floor_number'] ?? null) ?: '—')) ?></td>
                                     <td class="muted"><?= $escape($item['remark'] ?? '—') ?></td>
-                                    <?php if ($canEdit): ?><td><button form="<?= $escape($deleteForm) ?>" class="button button-quiet" type="submit" name="delete_item" value="<?= (int) $item['boq_item_id'] ?>">删除</button><?php if ($item['material_id'] !== null): ?><button class="button button-quiet" type="button" data-boq-clear="<?= (int) $item['boq_item_id'] ?>">解除</button><?php endif; ?></td><?php endif; ?>
+                                    <?php if ($canEdit): ?><td><button class="button button-quiet" type="button" data-boq-edit="<?= (int) $item['boq_item_id'] ?>">编辑</button><button form="<?= $escape($deleteForm) ?>" class="button button-quiet" type="submit" name="delete_item" value="<?= (int) $item['boq_item_id'] ?>">删除</button><?php if ($item['material_id'] !== null): ?><button class="button button-quiet" type="button" data-boq-clear="<?= (int) $item['boq_item_id'] ?>">解除</button><?php endif; ?></td><?php endif; ?>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -394,6 +292,45 @@ echo json_encode([
     'leaves' => array_map($compactMaterial, $leafMaterials),
 ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 ?></script>
+
+<dialog class="edit-dialog" data-boq-edit-dialog>
+    <form method="post" class="form-grid" data-boq-edit-form>
+        <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+        <input type="hidden" name="action" value="material.tender.boq.save">
+        <input type="hidden" name="async" value="1">
+        <input type="hidden" name="boq_item_id" value="">
+        <input type="hidden" name="material_id" value="">
+        <div class="field-wide">
+            <h3 style="margin:0 0 4px">编辑清单项</h3>
+            <p class="muted" style="margin:0">改专业或分组会改变它在清单里的归属，保存后页面会重新整理分组。</p>
+        </div>
+        <p class="notice notice-error field-wide" data-boq-edit-error hidden></p>
+        <label>专业<?= $renderDisciplineSelect($disciplines, null) ?></label>
+        <label>清单序号<input type="number" name="seq_no" min="1" step="1" required></label>
+        <label>项目编码<input type="text" name="item_code" maxlength="64" required></label>
+        <label>项目名称<input type="text" name="item_name" maxlength="255" required></label>
+        <label>计量单位<input type="text" name="unit" maxlength="50" required></label>
+        <label>数量<input type="number" name="quantity" min="0" step="0.0001" required></label>
+        <label>综合单价<input type="number" name="unit_price" min="0" step="0.0001" required></label>
+        <label>楼层
+            <select name="floor_id">
+                <option value="">不分楼层</option>
+                <?php foreach ($floors as $floor): ?>
+                    <option value="<?= (int) $floor['floor_id'] ?>"><?= $escape($floor['building_name'] . ' / ' . ($floor['floor_name'] ?: $floor['floor_number'])) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+        <label class="field-wide">分组<input type="text" name="group_path" maxlength="255" placeholder="如 二层 / 拆除工程"></label>
+        <label class="field-wide">工作内容描述
+            <textarea name="work_desc" rows="4" placeholder="每行一条定额子行：定额编号｜名称｜数量单位｜单价"></textarea>
+        </label>
+        <label class="field-wide">备注<input type="text" name="remark" maxlength="500"></label>
+        <div class="field-wide dialog-actions">
+            <button class="button button-quiet" type="button" data-boq-edit-close>取消</button>
+            <button class="button button-primary" type="submit">保存修改</button>
+        </div>
+    </form>
+</dialog>
 <?php endif; ?>
 
 <?php $content = ob_get_clean(); require dirname(__DIR__, 3) . '/views/layout.php'; ?>

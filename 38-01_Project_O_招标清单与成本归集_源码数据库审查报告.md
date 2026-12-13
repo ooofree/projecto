@@ -165,6 +165,7 @@
 | A3 删除保护 | `MaterialCatalogService::deleteMaterial()` 已含 `Tender_Boq_Items` 引用校验，返回 409 业务提示 | 源码 + 测试 |
 | 材料维度汇总 | 新增 `TenderBoqService::materialSummary()`；招标清单页新增只读汇总面板；合计、状态徽标、未挂清单/未被引用材料单独列示 | 真实库渲染 709KB，页面元素全部命中 |
 | 挂接交互 | 行内品牌色「选择材料」打开检索框，**只列已带子材料的父材料**（未带子材料的走一键新建）；点中即自动保存；新建时名称取清单项、单位固定为清单单位，可同一步点选子材料并填数量系数后一并落库；清空或「解除」即取消关联；页面 702KB | 10 个 form / 8 份 CSRF / 20 个父材料 + 60 个叶子候选 |
+| 行内编辑 | 每行新增「编辑」按钮，打开共用 `dialog.edit-dialog`（`material.tender.boq.item` 回填全部字段）；`material.tender.boq.save` 支持 `async=1` 返回更新后的记录，前端就地改写该行；改专业/分组才整页重排 | 单位与已关联材料冲突时返回可读 JSON 错误 |
 | 导入模板 | 新增 `material.tender.boq.template`：`XlsxWorkbook::buildSheets()` 生成 6 页模板（填写说明 + 装饰/电气/给排水/弱电/暖通分部分项），列头与 `HEADER_MAP` 一致；手工新增面板默认折叠 | 模板可被 `TenderBoqXlsxReader` 直接读取并识别专业 |
 | 测试 | `tests/material_management_test.php` 新增 4 组断言（聚合、未知不置零、未挂清单单列、实际成本翻状态），并补 schema；全部通过 | `Material management tests passed.` |
 

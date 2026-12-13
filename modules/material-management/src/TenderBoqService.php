@@ -357,13 +357,20 @@ final class TenderBoqService
         return $stmt->fetchAll();
     }
 
-    /** 单条清单项的编码/名称/单位，供"一键新建父材料"预填。 */
+    /** 单条清单项的完整字段，供编辑弹层回填与一键新建父材料预填。 */
     public function itemDetail(int $projectId, int $boqItemId): ?array
     {
         $stmt = $this->db->prepare(
-            'SELECT boq_item_id, item_code, item_name, unit
-               FROM Tender_Boq_Items
-              WHERE project_id = :project_id AND boq_item_id = :id'
+            'SELECT i.boq_item_id, i.discipline_code, i.group_path, i.seq_no, i.item_code,
+                    i.item_name, i.work_desc, i.unit, i.quantity, i.unit_price, i.remark,
+                    i.material_id, i.floor_id, i.room_id,
+                    mat.material_code, mat.material_name, mat.unit AS material_unit,
+                    f.floor_name, f.floor_number
+               FROM Tender_Boq_Items i
+               LEFT JOIN Materials mat
+                 ON mat.project_id = i.project_id AND mat.material_id = i.material_id
+               LEFT JOIN Building_Floors f ON f.floor_id = i.floor_id
+              WHERE i.project_id = :project_id AND i.boq_item_id = :id'
         );
         $stmt->execute(['project_id' => $projectId, 'id' => $boqItemId]);
         $row = $stmt->fetch();

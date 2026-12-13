@@ -53,6 +53,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'estimates' => $this->estimatesIndex($input),
             'demand-summary' => $this->demandSummaryIndex($input),
             'tender-list' => $this->tenderListIndex(),
+            'material-cost-summary' => $this->materialCostSummaryIndex($input),
             'category.save' => $this->saveCategory($input),
             'category.delete' => $this->deleteCategory($input),
             'material.save' => $this->saveMaterial($input),
@@ -87,6 +88,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'tender.boq.import' => $this->importBoqFile($input),
             'tender.boq.template' => $this->boqImportTemplate(),
             'tender.boq.save' => $this->saveBoqItem($input),
+            'tender.boq.item' => $this->boqItemDetail($input),
             'tender.boq.delete' => $this->deleteBoqItem($input),
             'tender.boq.material' => $this->assignBoqMaterial($input),
             'tender.boq.createMaterial' => $this->createBoqMaterial($input),
@@ -303,9 +305,33 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'floors' => $this->tenderBoq->floorOptions($projectId),
             'rooms' => $this->tenderBoq->roomOptions($projectId),
             'coverage' => $this->tenderBoq->materialCoverage($projectId, $filters['discipline']),
-            'summary' => $this->tenderBoq->materialSummary($projectId, $filters['discipline']),
             'filters' => $filters,
             'canEdit' => Support::hasPermission($this->context->db, 'edit_tender_list'),
+            'nav' => $this->nav(),
+        ]);
+    }
+
+    /**
+     * 材料维度成本汇总（独立统计页）：对比单元是材料，收入 / 目标成本 / 实际成本按材料聚合。
+     * 数据口径与 TenderBoqService::materialSummary 写死一致，不在页面再算一套。
+     */
+    private function materialCostSummaryIndex(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'view_projects');
+        $project = $this->context->requireCurrentProject();
+        $projectId = (int) $project['project_id'];
+
+        $filters = [
+            'discipline' => is_string($_GET['discipline'] ?? null) ? (string) $_GET['discipline'] : '',
+        ];
+
+        return $this->context->view('material-cost-summary.php', [
+            'title' => '材料成本汇总',
+            'currentProject' => $project,
+            'disciplines' => $this->tenderBoq->disciplines(),
+            'summary' => $this->tenderBoq->materialSummary($projectId, $filters['discipline']),
+            'filters' => $filters,
             'nav' => $this->nav(),
         ]);
     }
@@ -432,18 +458,56 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         Support::requirePermission($this->context->db, 'view_tenders');
         Support::requirePermission($this->context->db, 'edit_tender_list');
         $projectId = $this->currentProjectId();
+        $async = ($input['async'] ?? '') === '1';
 
-        $code = trim((string) ($input['material_code'] ?? ''));
-        if ($code !== '') {
-            $materialId = $this->tenderBoq->materialIdByCode($projectId, $code);
-            if ($materialId === null) {
-                throw new HttpException('材料编码「' . $code . '」在当前项目中不存在，请先在材料表中新建。', 422);
+        try {
+            $code = trim((string) ($input['material_code'] ?? ''));
+            if ($code !== '') {
+                $materialId = $this->tenderBoq->materialIdByCode($projectId, $code);
+                if ($materialId === null) {
+                    throw new HttpException('材料编码「' . $code . '」在当前项目中不存在，请先在材料表中新建。', 422);
+                }
+                $input['material_id'] = $materialId;
             }
-            $input['material_id'] = $materialId;
-        }
 
-        $id = $this->tenderBoq->saveItem($projectId, $input);
-        return $this->complete('material.tender.boq.save', '清单项已保存。', $id, '?page=tender-list');
+            $id = $this->tenderBoq->saveItem($projectId, $input);
+            // 行内编辑：返回最新记录，前端就地改写这一行，不整页刷新。
+            if ($async) {
+                Support::audit($this->context->db, 'material.tender.boq.save', 'Record ' . $id . '.');
+                return $this->boqItemJson($projectId, $id);
+            }
+            return $this->complete('material.tender.boq.save', '清单项已保存。', $id, '?page=tender-list');
+        } catch (HttpException $exception) {
+            if ($async) {
+                return PluginResponse::raw(
+                    (string) json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE),
+                    'application/json; charset=utf-8',
+                    ['Cache-Control' => 'private, no-store']
+                );
+            }
+            throw $exception;
+        }
+    }
+
+    /** 读取单条清单项（编辑弹层回填）。 */
+    private function boqItemDetail(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'edit_tender_list');
+        return $this->boqItemJson($this->currentProjectId(), $this->requiredId($input, 'boq_item_id'));
+    }
+
+    private function boqItemJson(int $projectId, int $boqItemId): PluginResponse
+    {
+        $item = $this->tenderBoq->itemDetail($projectId, $boqItemId);
+        if ($item === null) {
+            throw new HttpException('清单项不存在或不属于当前项目。', 404);
+        }
+        return PluginResponse::raw(
+            (string) json_encode(['ok' => true, 'item' => $item], JSON_UNESCAPED_UNICODE),
+            'application/json; charset=utf-8',
+            ['Cache-Control' => 'private, no-store']
+        );
     }
 
     /**
@@ -1925,6 +1989,8 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
                 && Support::hasPermission($this->context->db, 'view_projects'),
             'tenders' => Support::hasPermission($this->context->db, 'view_tenders')
                 && Support::hasPermission($this->context->db, 'view_projects'),
+            'costSummary' => Support::hasPermission($this->context->db, 'view_tenders')
+                && Support::hasPermission($this->context->db, 'view_projects'),
         ];
     }
 
@@ -1953,6 +2019,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             ['quotations', 'quotations', '供应商报价', '￥', 'supply', 40],
             ['tenders', 'tender-list', '招标清单', '☷', 'projects', 30],
             ['demandSummary', 'demand-summary', '子材料数量汇总', '⇲', 'bom', 20],
+            ['costSummary', 'material-cost-summary', '材料成本汇总', '⌗', 'bom', 25],
             ['estimates', 'estimates', '材料测算', '∑', 'bom', 30],
         ] as [$key, $page, $label, $icon, $group, $order]) {
             if (!empty($nav[$key])) {

@@ -21,12 +21,19 @@ final class ProjectMaterialService
 
     public function sampleChoices(int $projectId, bool $includeQuotations): array
     {
-        // 无需送样的材料（定制父项等）不进入样品登记候选；历史样品编辑时
-        // 由视图保留其当前材料选项，服务端对材料不变的编辑放行。
+        // 送样基本要素是挂在父项下的子材料：成品父项（有子件）与工序型
+        // （无子件、非子件）均不送样；历史样品编辑时由视图保留其当前材料
+        // 选项，服务端对材料不变的编辑放行。
         $materials = $this->db->prepare(
-            "SELECT material_id, material_code, material_name
-             FROM Materials WHERE project_id = :project_id AND sample_required = 'required'
-             ORDER BY material_name, material_id"
+            "SELECT m.material_id, m.material_code, m.material_name
+             FROM Materials m
+             WHERE m.project_id = :project_id
+               AND m.sample_required = 'required'
+               AND EXISTS (
+                   SELECT 1 FROM Material_Compositions cc
+                   WHERE cc.child_material_id = m.material_id
+               )
+             ORDER BY m.material_name, m.material_id"
         );
         $materials->execute(['project_id' => $projectId]);
         $quotations = $this->db->prepare(
@@ -283,6 +290,10 @@ final class ProjectMaterialService
                ON s.material_id = m.material_id AND s.project_id = m.project_id
               AND s.archived_at IS NULL
              WHERE m.project_id = :project_id AND m.sample_required = 'required'
+               AND EXISTS (
+                   SELECT 1 FROM Material_Compositions cc
+                   WHERE cc.child_material_id = m.material_id
+               )
              GROUP BY m.material_id, m.material_code, m.material_name, m.unit
              ORDER BY CASE
                  WHEN COUNT(s.sample_id) = 0 THEN 0
