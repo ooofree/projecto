@@ -102,9 +102,14 @@
         const kind = kindSelect ? kindSelect.value : '';
         let visible = 0;
         for (const row of rows) {
+            // 结构角色（assembly/child/standalone）与业务性质（process）是两套口径：
+            // 选「工序/措施项」时按业务性质匹配，其余选项按结构角色匹配。
+            const kindMatches = kind === ''
+                || row.dataset.kind === kind
+                || (kind === 'process' && row.dataset.nature === 'process');
             const matches = (row.dataset.search ?? '').includes(query)
                 && (selectedCategory === '' || row.dataset.category === selectedCategory)
-                && (kind === '' || row.dataset.kind === kind);
+                && kindMatches;
             row.hidden = !matches;
             if (matches) visible++;
         }

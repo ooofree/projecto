@@ -81,11 +81,13 @@ final class CostingService
     }
 
     /**
-     * 当前项目尚未建立组价、可作为父材料的条目（供新建组价选择）。
+     * 当前项目尚未建立组价、可作为组价对象的条目（供新建组价选择）。
      *
-     * 父材料候选包括两类：已维护组成子件的成品定制项，以及无子件、非子件的
-     * 工序型条目（拆除、基层、人工等，本期按 labor/processing/mechanical 资源行组价）。
-     * 已被挂为子件的材料不再当父材料；纯子件不进入候选。
+     * 候选包括三类：已维护组成子件的组合父项、独立实物材料、工序/措施项
+     * （拆除、基层、人工等，通过 labor/processing/mechanical 等资源行组价）。
+     * 结构角色只用于筛选，不用于判断业务性质：独立条目既可能是地砖、灯具等
+     * 实物材料，也可能是工序项，二者都允许建组价。已被挂为子件的材料不再是
+     * 组价对象（纯子件随父项组价），已建组价的材料不重复出现。
      *
      * @return list<array<string, mixed>>
      */
@@ -137,30 +139,53 @@ final class CostingService
     public function ensureCosting(int $projectId, int $parentMaterialId, int $userId): int
     {
         $this->requireProjectMaterial($projectId, $parentMaterialId);
-
-        $stmt = $this->db->prepare(
-            'SELECT costing_id FROM bom_costings
-             WHERE project_id = :project_id AND parent_material_id = :material_id'
-        );
-        $stmt->execute(['project_id' => $projectId, 'material_id' => $parentMaterialId]);
-        $existing = $stmt->fetchColumn();
-        if ($existing !== false) {
-            return (int) $existing;
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) {
+            $this->db->beginTransaction();
         }
+        try {
+            $this->lockCostingMaterial($projectId, $parentMaterialId);
+            // 与候选列表同一口径：纯组成子件随父项组价，不单独建组价头。
+            if ($this->isCompositionChild($projectId, $parentMaterialId)) {
+                throw new HttpException('该材料已是其他父项的组成子件，随父项组价，不单独建立组价。', 422);
+            }
 
-        $insert = $this->db->prepare(
-            'INSERT INTO bom_costings (project_id, parent_material_id, status, calc_status, version, created_by)
-             VALUES (:project_id, :material_id, :status, :calc_status, 0, :user_id)'
-        );
-        $insert->execute([
-            'project_id' => $projectId,
-            'material_id' => $parentMaterialId,
-            'status' => 'draft',
-            'calc_status' => 'incomplete',
-            'user_id' => $userId,
-        ]);
+            $stmt = $this->db->prepare(
+                'SELECT costing_id FROM bom_costings
+                 WHERE project_id = :project_id AND parent_material_id = :material_id'
+            );
+            $stmt->execute(['project_id' => $projectId, 'material_id' => $parentMaterialId]);
+            $existing = $stmt->fetchColumn();
+            if ($existing !== false) {
+                if ($ownsTransaction) {
+                    $this->db->commit();
+                }
+                return (int) $existing;
+            }
 
-        return (int) $this->db->lastInsertId();
+            $insert = $this->db->prepare(
+                'INSERT INTO bom_costings (project_id, parent_material_id, status, calc_status, version, created_by)
+                 VALUES (:project_id, :material_id, :status, :calc_status, 0, :user_id)'
+            );
+            $insert->execute([
+                'project_id' => $projectId,
+                'material_id' => $parentMaterialId,
+                'status' => 'draft',
+                'calc_status' => 'incomplete',
+                'user_id' => $userId,
+            ]);
+
+            $costingId = (int) $this->db->lastInsertId();
+            if ($ownsTransaction) {
+                $this->db->commit();
+            }
+            return $costingId;
+        } catch (\Throwable $exception) {
+            if ($ownsTransaction && $this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $exception;
+        }
     }
 
     /**
@@ -603,6 +628,30 @@ final class CostingService
         if ($stmt->fetchColumn() === false) {
             throw new HttpException('材料不存在或不属于当前项目。', 404);
         }
+    }
+
+    private function isCompositionChild(int $projectId, int $materialId): bool
+    {
+        $stmt = $this->db->prepare(
+            'SELECT 1 FROM Material_Compositions
+             WHERE project_id = :project_id AND child_material_id = :material_id'
+        );
+        $stmt->execute(['project_id' => $projectId, 'material_id' => $materialId]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    private function lockCostingMaterial(int $projectId, int $materialId): void
+    {
+        if ($this->db->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') {
+            return;
+        }
+        $stmt = $this->db->prepare(
+            'SELECT material_id FROM Materials
+             WHERE project_id = :project_id AND material_id = :id FOR UPDATE'
+        );
+        $stmt->execute(['project_id' => $projectId, 'id' => $materialId]);
+        $stmt->fetchColumn();
     }
 
     private function requireProjectAuxiliary(int $projectId, int $auxId): void

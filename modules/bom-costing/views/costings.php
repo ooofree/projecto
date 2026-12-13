@@ -36,7 +36,7 @@ $groupAnchor = static fn (string $categoryName): string => 'cost-group-' . (int)
 
         <?php if ($costings === []): ?>
             <p class="empty-state">
-                当前项目还没有组价。<?php if ($canEdit && $availableMaterials !== []): ?>在下方“新建组价”里选一个父材料即可建立。<?php elseif ($canEdit): ?>当前没有可组价的定制项：先到<a href="?page=materials">材料管理</a>为定制产品添加组成子件；玻璃、不锈钢等基本材料不能再分，不参与组价。<?php else: ?>请先在材料管理中维护材料与组成关系。<?php endif; ?>
+                当前项目还没有组价。<?php if ($canEdit && $availableMaterials !== []): ?>在下方“新建组价”里选一个父材料即可建立。<?php elseif ($canEdit): ?>当前没有可组价的材料：已有组价的、以及已作为组成子件的材料不进入候选。<a href="?page=materials">材料管理</a>里新增或调整材料后再来。<?php else: ?>请先在材料管理中维护材料与组成关系。<?php endif; ?>
             </p>
         <?php else: ?>
             <?php if (count($groupedCostings) > 1): ?>
@@ -140,7 +140,7 @@ $groupAnchor = static fn (string $categoryName): string => 'cost-group-' . (int)
     <details class="panel cost-create-panel">
         <summary class="cost-create-summary">
             <span class="cost-create-title">新建组价</span>
-            <span class="muted">一父一份；只列已维护组成子件的定制项，玻璃、不锈钢等基本材料不参与</span>
+            <span class="muted">一父一份；候选含未建组价的组合父项、独立实物材料和工序/措施项，已作为组成子件的材料不参与</span>
         </summary>
         <form method="post" class="form-grid">
             <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
@@ -165,9 +165,9 @@ $groupAnchor = static fn (string $categoryName): string => 'cost-group-' . (int)
     <section class="panel cost-create-panel">
         <div class="panel-heading">
             <h2>新建组价</h2>
-            <span class="muted">暂无可选定制项</span>
+            <span class="muted">暂无可选材料</span>
         </div>
-        <p class="muted">组价父项只能是已在材料管理维护了组成子件的定制项；玻璃、不锈钢等基本材料不能再分，不进入候选。请先到<a href="?page=materials">材料管理</a>为定制产品添加组成子件。</p>
+        <p class="muted">组价候选包括：尚无组价的组合父项、独立实物材料、工序/措施项。已作为组成子件的纯子件和已建组价的材料不进入候选；工序项可在建好组价后只用人工/机械/加工资源行组价，不需虚构组成子件。</p>
     </section>
 <?php endif; ?>
 <?php $content = ob_get_clean(); require dirname(__DIR__, 3) . '/views/layout.php'; ?>

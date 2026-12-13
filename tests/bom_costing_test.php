@@ -173,11 +173,13 @@ $db->exec("INSERT INTO Materials (material_id, project_id, material_code, materi
     (102, 1, 'C-01', '子材料甲', 'm'),
     (103, 1, 'C-02', '子材料乙', '个'),
     (104, 1, 'A-01', '定制项丙', '个'),
-    (105, 1, 'C-03', '子材料丁', '个')");
+    (105, 1, 'C-03', '子材料丁', '个'),
+    (106, 1, 'I-01', '已组价独立项', '个')");
 $db->exec("INSERT INTO Auxiliary_Materials (aux_id, project_id, aux_name, unit) VALUES (201, 1, '辅材甲', 'm')");
 $db->exec("INSERT INTO resource_catalog (catalog_id, catalog_type, name, unit) VALUES (301, 'labor', '木工台班', '台班')");
 
 $costings = new CostingService($db);
+$materialCatalog = new MaterialCatalogService($db);
 $prices = new PriceResolver($db);
 $recalc = new RecalcEngine($db, $prices);
 $actuals = new ActualCostService($db);
@@ -461,14 +463,79 @@ bomCheck((int) $detail['missing_count'] === 1, '缺项数应派生自未命中�
 // 104 有一条组成边 → 属于“可再分”的定制项；105 无子件 → 基本材料。
 $db->exec("INSERT INTO Material_Compositions (composition_id, project_id, parent_material_id, child_material_id, quantity) VALUES (61, 1, 104, 105, 1.00)");
 
+// 40 号规则：候选＝未建组价、且不是纯组成子件的条目。独立实物材料（玻璃、不锈钢等）
+// 与工序/措施项都可以直接建组价，不再要求先有组成子件。
 $available = $costings->listAvailableMaterials(1);
 $availableIds = array_map(static fn (array $m): int => (int) $m['material_id'], $available);
 bomCheck(!in_array(101, $availableIds, true), '已建组价的父材料不应出现在可选清单');
-bomCheck(!in_array(102, $availableIds, true), '没有组成子件的基本材料不应出现在父材料候选（玻璃、不锈钢等）');
-bomCheck(!in_array(103, $availableIds, true), '已被引用为子件的基本材料同样不应出现在父材料候选');
-bomCheck(in_array(104, $availableIds, true), '已维护组成子件的定制项应可被选择');
+bomCheck(in_array(102, $availableIds, true), '没有组成关系的独立实物材料应进入组价候选');
+bomCheck(!in_array(103, $availableIds, true), '已被引用为子件的材料不应出现在父材料候选');
+bomCheck(in_array(104, $availableIds, true), '已维护组成子件的组合父项应可被选择');
+bomExpectStatus(
+    fn () => $costings->ensureCosting(1, 103, 1),
+    422,
+    '纯组成子件不能通过直接 POST 建组价头'
+);
+$reverseCostingId = $costings->ensureCosting(1, 106, 1);
+bomCheck($reverseCostingId > 0, '先建立独立组价应成功');
+bomExpectStatus(
+    fn () => $materialCatalog->saveComposition(1, [
+        'parent_material_id' => (string) 104,
+        'child_material_id' => (string) 106,
+        'quantity' => '1',
+    ]),
+    422,
+    '已建立组价的材料不能再挂为组成子件'
+);
+bomCheck(
+    (int) $db->query("SELECT COUNT(*) FROM Material_Compositions WHERE project_id = 1 AND child_material_id = 106")->fetchColumn() === 0,
+    '反向挂接拒绝后不得留下组成边'
+);
 
 echo "Missing-count / available-material tests passed.\n";
+
+// ============================================================================
+// 工序条目组价：无组件行，仅用人工/机械/加工资源行完成保存、计算、重算与确认。
+// ============================================================================
+$processCostingId = $costings->ensureCosting(1, 102, 1);
+bomCheck($costings->compositionsForParent(1, 102) === [], '工序条目建组价不得虚构组成子件');
+$processLaborLine = $costings->saveResource(1, $processCostingId, [
+    'resource_type' => 'labor',
+    'catalog_id' => '301',
+    'quantity' => '2',
+], 1);
+$processCommitted = $recalc->recalc(1, $processCostingId, 1, $today);
+$processResults = $costings->listResults(1, $processCostingId);
+bomCheck(
+    $processCommitted === true
+        && count($processResults) === 1
+        && (int) $processResults[0]['resource_line_id'] === $processLaborLine,
+    '无组件行的工序组价应能靠资源行算出结果'
+);
+bomCheck((float) $processResults[0]['quantity'] === 2.0, '资源行数量应原样进入计算数量');
+$processHead = $costings->requireCosting(1, $processCostingId);
+bomCheck($processHead['calc_status'] === 'complete', '资源全部取到价时应派生为 complete');
+// 重复重算不产生重复资源行或重复结果行。
+$recalc->recalc(1, $processCostingId, 1, $today);
+bomCheck(
+    count($costings->listResources(1, $processCostingId)) === 1
+        && count($costings->listResults(1, $processCostingId)) === 1,
+    '重复重算不得产生重复资源行或结果行'
+);
+// 目录类型与资源类型不符必须拒绝。
+bomExpectStatus(
+    fn () => $costings->saveResource(1, $processCostingId, [
+        'resource_type' => 'mechanical',
+        'catalog_id' => '301',
+        'quantity' => '1',
+    ], 1),
+    422,
+    '机械行不能引用人工目录项'
+);
+$costings->confirm(1, $processCostingId, 1);
+bomCheck($costings->requireCosting(1, $processCostingId)['status'] === 'confirmed', '工序组价应能正常确认');
+
+echo "Process-item resource-only costing tests passed.\n";
 
 // ============================================================================
 // 一键保存：左栏两表的数量改动一个事务写库、version 只 +1；没改动不写库；越界值整批拒绝。

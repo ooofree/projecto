@@ -21,21 +21,23 @@ final class ProjectMaterialService
 
     public function sampleChoices(int $projectId, bool $includeQuotations): array
     {
-        // 送样基本要素是挂在父项下的子材料：成品父项（有子件）与工序型
-        // （无子件、非子件）均不送样；历史样品编辑时由视图保留其当前材料
-        // 选项，服务端对材料不变的编辑放行。
+        // 送样义务只看两项：sample_required 与业务性质。结构关系（父子组成）不再
+        // 决定能否送样——独立实物材料、组成子件都可按 required 进入候选；组合父项
+        // 默认免送样，若被人工显式改回 required 也保留（显式覆盖优先）。
+        // 工序/措施项一律不进入候选，服务端登记同样拒绝。
+        [$condition, $conditionParams] = $this->sampleableCondition();
         $materials = $this->db->prepare(
-            "SELECT m.material_id, m.material_code, m.material_name
+            "SELECT m.material_id, m.material_code, m.material_name, m.unit
              FROM Materials m
+             LEFT JOIN Material_Categories cat
+               ON cat.category_id = m.category_id AND cat.project_id = m.project_id
+             LEFT JOIN Material_Categories cat_parent
+               ON cat_parent.category_id = cat.parent_category_id AND cat_parent.project_id = cat.project_id
              WHERE m.project_id = :project_id
-               AND m.sample_required = 'required'
-               AND EXISTS (
-                   SELECT 1 FROM Material_Compositions cc
-                   WHERE cc.child_material_id = m.material_id
-               )
+               AND {$condition}
              ORDER BY m.material_name, m.material_id"
         );
-        $materials->execute(['project_id' => $projectId]);
+        $materials->execute(['project_id' => $projectId] + $conditionParams);
         $quotations = $this->db->prepare(
             'SELECT q.quotation_id, q.material_id, q.currency_code, q.purchase_unit_price,
                     q.quotation_date, sm.supplier_id, m.material_name, m.material_code,
@@ -278,6 +280,8 @@ final class ProjectMaterialService
      */
     public function sampleCoverage(int $projectId): array
     {
+        // 与 sampleChoices / requireSampleableMaterial 共用同一判定条件。
+        [$condition, $conditionParams] = $this->sampleableCondition();
         $stmt = $this->db->prepare(
             "SELECT m.material_id, m.material_code, m.material_name, m.unit,
                     COUNT(s.sample_id) AS sample_count,
@@ -286,14 +290,14 @@ final class ProjectMaterialService
                     COALESCE(SUM(CASE WHEN s.owner_approval_status = 'rejected' THEN 1 ELSE 0 END), 0) AS rejected_count,
                     MAX(CASE WHEN s.sent_status IN ('sent', 'partially_sent') THEN s.sent_date END) AS last_sent_date
              FROM Materials m
+             LEFT JOIN Material_Categories cat
+               ON cat.category_id = m.category_id AND cat.project_id = m.project_id
+             LEFT JOIN Material_Categories cat_parent
+               ON cat_parent.category_id = cat.parent_category_id AND cat_parent.project_id = cat.project_id
              LEFT JOIN Material_Samples s
                ON s.material_id = m.material_id AND s.project_id = m.project_id
               AND s.archived_at IS NULL
-             WHERE m.project_id = :project_id AND m.sample_required = 'required'
-               AND EXISTS (
-                   SELECT 1 FROM Material_Compositions cc
-                   WHERE cc.child_material_id = m.material_id
-               )
+             WHERE m.project_id = :project_id AND {$condition}
              GROUP BY m.material_id, m.material_code, m.material_name, m.unit
              ORDER BY CASE
                  WHEN COUNT(s.sample_id) = 0 THEN 0
@@ -301,7 +305,7 @@ final class ProjectMaterialService
                  ELSE 2
              END, m.material_name, m.material_id"
         );
-        $stmt->execute(['project_id' => $projectId]);
+        $stmt->execute(['project_id' => $projectId] + $conditionParams);
         $rows = $stmt->fetchAll();
         foreach ($rows as &$row) {
             $row['sample_count'] = (int) $row['sample_count'];
@@ -1109,19 +1113,65 @@ final class ProjectMaterialService
         }
     }
 
+    /**
+     * 登记前的服务端复核：和候选列表、覆盖率使用同一业务规则。
+     * 只信 sample_required 与材料分类派生的业务性质，不信任下拉传值。
+     */
     private function requireSampleableMaterial(int $projectId, int $materialId): void
     {
         $stmt = $this->db->prepare(
-            'SELECT sample_required FROM Materials WHERE project_id = :project_id AND material_id = :id'
+            'SELECT m.sample_required, cat.category_name, cat_parent.category_name AS parent_category_name
+             FROM Materials m
+             LEFT JOIN Material_Categories cat
+               ON cat.category_id = m.category_id AND cat.project_id = m.project_id
+             LEFT JOIN Material_Categories cat_parent
+               ON cat_parent.category_id = cat.parent_category_id AND cat_parent.project_id = cat.project_id
+             WHERE m.project_id = :project_id AND m.material_id = :id'
         );
         $stmt->execute(['project_id' => $projectId, 'id' => $materialId]);
-        $requirement = $stmt->fetchColumn();
-        if ($requirement === false) {
+        $row = $stmt->fetch();
+        if ($row === false) {
             throw new HttpException('材料不存在或不属于当前项目。', 404);
         }
-        if ($requirement === 'exempt') {
+        if (($row['sample_required'] ?? '') === 'exempt') {
             throw new HttpException('该材料已设为无需送样（如定制整合产品），请对其组成子材料分别登记样品。', 422);
         }
+        if (MaterialItemRole::businessNature(
+            $row['category_name'] !== null ? (string) $row['category_name'] : null,
+            $row['parent_category_name'] !== null ? (string) $row['parent_category_name'] : null
+        ) === MaterialItemRole::NATURE_PROCESS) {
+            throw new HttpException('该条目属于工序/措施项（非实物分类），不参与送样登记。', 422);
+        }
+    }
+
+    /**
+     * 送样候选、覆盖率、登记校验共用的 SQL 条件。
+     *
+     * @return array{0: string, 1: array<string, string>} [SQL 条件, 绑定参数]
+     */
+    private function sampleableCondition(): array
+    {
+        $ownPlaceholders = [];
+        $parentPlaceholders = [];
+        $params = [];
+        foreach (MaterialItemRole::PROCESS_CATEGORY_NAMES as $index => $name) {
+            $ownKey = 'process_category_' . $index;
+            $parentKey = 'process_parent_category_' . $index;
+            $ownPlaceholders[] = ':' . $ownKey;
+            $parentPlaceholders[] = ':' . $parentKey;
+            $params[$ownKey] = $name;
+            $params[$parentKey] = $name;
+        }
+
+        $condition = "m.sample_required = 'required'";
+        if ($ownPlaceholders !== []) {
+            $condition .= ' AND (cat.category_name IS NULL OR cat.category_name NOT IN ('
+                . implode(', ', $ownPlaceholders) . '))'
+                . ' AND (cat_parent.category_name IS NULL OR cat_parent.category_name NOT IN ('
+                . implode(', ', $parentPlaceholders) . '))';
+        }
+
+        return [$condition, $params];
     }
 
     private function optionalId(mixed $value, string $label): ?int

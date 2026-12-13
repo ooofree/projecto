@@ -28,21 +28,7 @@ final class MaterialCatalogService
                  ORDER BY c.sort_order, c.category_name, c.category_id',
                 $projectId
             ),
-            'materials' => $this->projectQuery(
-                'SELECT m.material_id, m.material_code, m.material_name, m.unit,
-                        m.specifications, m.material_description_detailed, m.category_id,
-                        m.default_quotation_id, m.sample_required, c.category_name,
-                        (SELECT COUNT(*) FROM Material_Compositions cc
-                          WHERE cc.project_id = m.project_id AND cc.parent_material_id = m.material_id) AS child_count,
-                        (SELECT COUNT(*) FROM Material_Compositions pc
-                          WHERE pc.project_id = m.project_id AND pc.child_material_id = m.material_id) AS parent_count
-                 FROM Materials m
-                 LEFT JOIN Material_Categories c
-                   ON c.category_id = m.category_id AND c.project_id = m.project_id
-                 WHERE m.project_id = :project_id
-                 ORDER BY m.material_name, m.material_id',
-                $projectId
-            ),
+            'materials' => $this->materialRows($projectId),
             'brands' => $this->db->query(
                 'SELECT brand_id, brand_name, external_link FROM Brands ORDER BY brand_name, brand_id'
             )->fetchAll(),
@@ -53,7 +39,6 @@ final class MaterialCatalogService
                 $projectId
             ),
         ];
-        $params['project_id'] = $projectId;
     }
 
     public function materialData(int $projectId): array
@@ -69,22 +54,38 @@ final class MaterialCatalogService
                  ORDER BY c.sort_order, c.category_name, c.category_id',
                 $projectId
             ),
-            'materials' => $this->projectQuery(
-                'SELECT m.material_id, m.material_code, m.material_name, m.unit,
-                        m.specifications, m.material_description_detailed, m.category_id,
-                        m.default_quotation_id, m.sample_required, c.category_name,
-                        (SELECT COUNT(*) FROM Material_Compositions cc
-                          WHERE cc.project_id = m.project_id AND cc.parent_material_id = m.material_id) AS child_count,
-                        (SELECT COUNT(*) FROM Material_Compositions pc
-                          WHERE pc.project_id = m.project_id AND pc.child_material_id = m.material_id) AS parent_count
-                 FROM Materials m
-                 LEFT JOIN Material_Categories c
-                   ON c.category_id = m.category_id AND c.project_id = m.project_id
-                 WHERE m.project_id = :project_id
-                 ORDER BY m.material_name, m.material_id',
-                $projectId
-            ),
+            'materials' => $this->materialRows($projectId),
         ];
+    }
+
+    /**
+     * 材料目录行：结构计数来自 Material_Compositions，结构角色与业务性质由
+     * MaterialItemRole 统一派生，页面渲染和异步 JSON 使用同一份口径。
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function materialRows(int $projectId): array
+    {
+        $rows = $this->projectQuery(
+            'SELECT m.material_id, m.material_code, m.material_name, m.unit,
+                    m.specifications, m.material_description_detailed, m.category_id,
+                    m.default_quotation_id, m.sample_required, c.category_name,
+                    pc.category_name AS parent_category_name,
+                    (SELECT COUNT(*) FROM Material_Compositions cc
+                      WHERE cc.project_id = m.project_id AND cc.parent_material_id = m.material_id) AS child_count,
+                    (SELECT COUNT(*) FROM Material_Compositions cp
+                      WHERE cp.project_id = m.project_id AND cp.child_material_id = m.material_id) AS parent_count
+             FROM Materials m
+             LEFT JOIN Material_Categories c
+               ON c.category_id = m.category_id AND c.project_id = m.project_id
+             LEFT JOIN Material_Categories pc
+               ON pc.category_id = c.parent_category_id AND pc.project_id = c.project_id
+             WHERE m.project_id = :project_id
+             ORDER BY m.material_name, m.material_id',
+            $projectId
+        );
+
+        return array_map([MaterialItemRole::class, 'decorate'], $rows);
     }
 
     /**
@@ -533,7 +534,10 @@ final class MaterialCatalogService
         $this->requireProjectMaterial($projectId, $parentId, '父材料');
         $this->requireProjectMaterial($projectId, $childId, '子材料');
 
-        $this->db->beginTransaction();
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) {
+            $this->db->beginTransaction();
+        }
         try {
             // 锁住两端材料行（升序，避免死锁），随后在已提交状态上复查。
             $this->lockCompositionMaterials($projectId, $parentId, $childId);
@@ -557,6 +561,7 @@ final class MaterialCatalogService
                     $this->lockCompositionMaterials($projectId, (int) $existing['child_material_id'], $childId);
                 }
             }
+            $this->requireNoBomCosting($projectId, $childId);
             $this->requireSingleLevelComposition($projectId, $parentId, $childId);
             $duplicate = $this->db->prepare(
                 'SELECT composition_id FROM Material_Compositions
@@ -588,10 +593,12 @@ final class MaterialCatalogService
                     throw $exception;
                 }
             }
-            $this->db->commit();
+            if ($ownsTransaction) {
+                $this->db->commit();
+            }
             return $id;
-        } catch (Throwable $exception) {
-            if ($this->db->inTransaction()) {
+        } catch (\Throwable $exception) {
+            if ($ownsTransaction && $this->db->inTransaction()) {
                 $this->db->rollBack();
             }
             throw $exception;
@@ -682,10 +689,14 @@ final class MaterialCatalogService
             );
         }
 
-        $this->db->beginTransaction();
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) {
+            $this->db->beginTransaction();
+        }
         try {
             // 锁住子件行后再复检单层规则：并发下不允许同一子件同时成为父与子。
             $this->lockCompositionMaterials($projectId, $childId);
+            $this->requireNoBomCosting($projectId, $childId);
             $parentId = $this->insertMaterialRow($projectId, [
                 'material_code' => $code,
                 'material_name' => $name,
@@ -698,14 +709,16 @@ final class MaterialCatalogService
             // 新父项没有组成边，这里的单层检查落在「子件不能已有子项」上。
             $this->requireSingleLevelComposition($projectId, $parentId, $childId);
             $compositionId = $this->insertCompositionRow($projectId, $parentId, $childId, (string) $quantity);
-            $this->db->commit();
+            if ($ownsTransaction) {
+                $this->db->commit();
+            }
 
             return [
                 'parent_material_id' => $parentId,
                 'composition_id' => $compositionId,
             ];
-        } catch (Throwable $exception) {
-            if ($this->db->inTransaction()) {
+        } catch (\Throwable $exception) {
+            if ($ownsTransaction && $this->db->inTransaction()) {
                 $this->db->rollBack();
             }
             throw $exception;
@@ -835,6 +848,19 @@ final class MaterialCatalogService
         foreach ($ids as $materialId) {
             $stmt->execute(['project_id' => $projectId, 'id' => $materialId]);
             $stmt->fetchColumn();
+        }
+    }
+
+    /** 已建立组价的材料不能再被挂为纯组成子件。 */
+    private function requireNoBomCosting(int $projectId, int $childId): void
+    {
+        $stmt = $this->db->prepare(
+            'SELECT costing_id FROM bom_costings
+             WHERE project_id = :project_id AND parent_material_id = :material_id'
+        );
+        $stmt->execute(['project_id' => $projectId, 'material_id' => $childId]);
+        if ($stmt->fetchColumn() !== false) {
+            throw new HttpException('该材料已建立组价，不能再挂为其他父项的组成子件。', 422);
         }
     }
 

@@ -1725,7 +1725,7 @@ materialTestExpectStatus(
 $compMaterialsHtml = renderMaterialTestView($plugin->dispatch('materials', []));
 materialTestCheck(
     str_contains($compMaterialsHtml, 'name="sample_required"')
-        && str_contains($compMaterialsHtml, '组成关系（定制项 · 父—子单层）')
+        && str_contains($compMaterialsHtml, '组成关系（组合父项 · 父—子单层）')
         && str_contains($compMaterialsHtml, 'material.composition.save')
         && str_contains($compMaterialsHtml, 'material.composition.delete')
         && str_contains($compMaterialsHtml, 'data-composition-section')
@@ -1733,7 +1733,7 @@ materialTestCheck(
         && str_contains($compMaterialsHtml, 'data-composition-row-template')
         && str_contains($compMaterialsHtml, 'data-composition-status')
         && str_contains($compMaterialsHtml, '无需送样')
-        && str_contains($compMaterialsHtml, '送样 / 组成'),
+        && str_contains($compMaterialsHtml, '角色 / 送样'),
     'The material edit dialog must expose the sample requirement and composition management.'
 );
 $compSamplesHtml = renderMaterialTestView($plugin->dispatch('samples', []));
@@ -2962,8 +2962,8 @@ materialTestCheck(
         && str_contains($assemblyHtml, 'data-assembly-create')
         && str_contains($assemblyHtml, 'data-assembly-attach')
         && str_contains($assemblyHtml, 'value="material.parent.createWithChild"')
-        && str_contains($assemblyHtml, '组成子件 · 被 1 个父项引用')
-        && str_contains($assemblyHtml, '定制项 · 1 个组件')
+        && str_contains($assemblyHtml, '被 1 个父项引用')
+        && str_contains($assemblyHtml, '1 个组成子件')
         && str_contains($assemblyHtml, 'data-focus-composition')
         && str_contains($assemblyHtml, 'CP-BL-777-2'),
     'The materials page must expose the bottom-up entry, CP- child-code suggestions (with collision suffix) and parent/child counts.'
@@ -3687,5 +3687,123 @@ materialTestExpectStatus(
 );
 $_SESSION['active_project_id'] = 1;
 unset($_SERVER['HTTP_IF_NONE_MATCH']);
+
+// 40 号：结构角色只由组成关系派生；业务性质来自分类，独立条目不等于工序；
+// 送样候选、覆盖率与服务端登记共用同一判定。
+$processCategoryId = $catalog->saveCategory(1, ['category_name' => '非材料类', 'sort_order' => '90']);
+$processMaterialId = $catalog->saveMaterial(1, [
+    'material_code' => 'CC-T1',
+    'material_name' => '砖砌体拆除',
+    'unit' => 'm3',
+    'category_id' => (string) $processCategoryId,
+    'sample_required' => 'required',
+]);
+$roleParentId = $catalog->saveMaterial(1, [
+    'material_code' => 'RP-T1',
+    'material_name' => '角色测试定制门',
+    'unit' => '樘',
+]);
+$roleChildId = $catalog->saveMaterial(1, [
+    'material_code' => 'RC-T1',
+    'material_name' => '角色测试门芯',
+    'unit' => 'm2',
+]);
+$catalog->saveComposition(1, [
+    'parent_material_id' => (string) $roleParentId,
+    'child_material_id' => (string) $roleChildId,
+    'quantity' => '1',
+]);
+materialTestCheck(
+    (string) $db->query("SELECT sample_required FROM Materials WHERE material_id = {$roleParentId}")->fetchColumn() === 'exempt',
+    'The first composition must still flip the parent to exempt (existing contract).'
+);
+// 人工显式改回 required 后，父项不得被候选查询无条件隐藏。
+$catalog->saveMaterial(1, [
+    'material_id' => (string) $roleParentId,
+    'material_name' => '角色测试定制门',
+    'unit' => '樘',
+    'sample_required' => 'required',
+]);
+$standaloneMaterialId = $catalog->saveMaterial(1, [
+    'material_code' => 'FL-T9',
+    'material_name' => '独立地砖',
+    'unit' => 'm2',
+    'category_id' => (string) $childCategoryId,
+    'sample_required' => 'required',
+]);
+$unknownNatureId = $catalog->saveMaterial(1, [
+    'material_code' => 'UN-T1',
+    'material_name' => '未分类条目',
+    'unit' => '件',
+]);
+
+$roleRows = [];
+foreach ($catalog->materialData(1)['materials'] as $roleRow) {
+    $roleRows[(int) $roleRow['material_id']] = $roleRow;
+}
+materialTestCheck(
+    $roleRows[$roleParentId]['structure_role'] === 'assembly'
+        && $roleRows[$roleChildId]['structure_role'] === 'child'
+        && $roleRows[$standaloneMaterialId]['structure_role'] === 'standalone'
+        && $roleRows[$processMaterialId]['structure_role'] === 'standalone',
+    'Structure roles must come from composition counts only (assembly / child / standalone).'
+);
+materialTestCheck(
+    $roleRows[$processMaterialId]['business_nature'] === 'process'
+        && $roleRows[$standaloneMaterialId]['business_nature'] === 'material'
+        && $roleRows[$unknownNatureId]['business_nature'] === 'unknown'
+        && $roleRows[$unknownNatureId]['structure_role'] === 'standalone',
+    'Business nature must come from the material category, never from the absence of compositions.'
+);
+$roleHtml = renderMaterialTestView($plugin->dispatch('materials', []));
+materialTestCheck(
+    str_contains($roleHtml, 'data-kind="standalone"')
+        && str_contains($roleHtml, 'data-nature="process"')
+        && str_contains($roleHtml, '独立条目')
+        && str_contains($roleHtml, '工序/措施项'),
+    'The materials page must render standalone and process as separate, filterable concepts.'
+);
+$ruleChoiceIds = array_map(
+    static fn (array $choice): int => (int) $choice['material_id'],
+    $projectMaterials->sampleChoices(1, true)['materials']
+);
+materialTestCheck(
+    in_array($standaloneMaterialId, $ruleChoiceIds, true)
+        && in_array($roleChildId, $ruleChoiceIds, true)
+        && in_array($roleParentId, $ruleChoiceIds, true)
+        && !in_array($processMaterialId, $ruleChoiceIds, true),
+    'Sample choices must include required standalone materials and composition children (and explicitly required parents), but never process items.'
+);
+$ruleCoverageIds = array_map(
+    static fn (array $row): int => (int) $row['material_id'],
+    $projectMaterials->sampleCoverage(1)
+);
+materialTestCheck(
+    in_array($standaloneMaterialId, $ruleCoverageIds, true)
+        && !in_array($processMaterialId, $ruleCoverageIds, true),
+    'Coverage must follow the same rule as the candidate list.'
+);
+materialTestExpectStatus(
+    fn () => $projectMaterials->saveSample(1, 1, [
+        'material_id' => (string) $processMaterialId,
+        'supplier_id' => (string) $supplierId,
+        'sample_quantity' => '1',
+        'location_type' => 'building',
+        'location_id' => (string) $buildingId,
+    ]),
+    422,
+    'Registering a sample for a process item must be rejected even when sample_required is required.'
+);
+$standaloneSampleId = $projectMaterials->saveSample(1, 1, [
+    'material_id' => (string) $standaloneMaterialId,
+    'supplier_id' => (string) $supplierId,
+    'sample_quantity' => '1',
+    'location_type' => 'building',
+    'location_id' => (string) $buildingId,
+]);
+materialTestCheck(
+    (int) $db->query("SELECT material_id FROM Material_Samples WHERE sample_id = {$standaloneSampleId}")->fetchColumn() === $standaloneMaterialId,
+    'A required standalone physical material must be registrable as a sample.'
+);
 
 echo "Material management tests passed.\n";

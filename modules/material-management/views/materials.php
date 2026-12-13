@@ -186,9 +186,10 @@ foreach ($materials as $material) {
                 角色
                 <select id="material-kind">
                     <option value="">全部角色</option>
-                    <option value="process">工序型</option>
-                    <option value="assembly">定制项</option>
-                    <option value="child">子材料</option>
+                    <option value="assembly">组合父项</option>
+                    <option value="child">组成子件</option>
+                    <option value="standalone">独立条目</option>
+                    <option value="process">工序/措施项</option>
                 </select>
             </label>
             <span class="toolbar-count" id="material-count" data-unit=" 项材料" aria-live="polite"><?= count($materials) ?> 项材料</span>
@@ -198,6 +199,7 @@ foreach ($materials as $material) {
                 <button class="button button-secondary" type="submit">导出 Excel</button>
             </form>
         </div>
+        <p class="muted material-role-hint">结构角色只看组成关系：有子件是「组合父项」，被父项引用是「组成子件」，两者都没有是「独立条目」。「工序/措施项」是独立业务性质（来自材料分类），独立条目不等于工序，不参与送样。</p>
 
         <div class="table-wrap" id="materials-table-wrap">
             <table class="report-table" id="materials-table">
@@ -207,7 +209,7 @@ foreach ($materials as $material) {
                     <th scope="col">材料 / 规格</th>
                     <th scope="col">分类</th>
                     <th scope="col">单位</th>
-                    <th scope="col">送样 / 组成</th>
+                    <th scope="col">角色 / 送样</th>
                     <th scope="col" class="actions">操作</th>
                 </tr>
                 </thead>
@@ -223,24 +225,22 @@ foreach ($materials as $material) {
                     ]);
                     ?>
                     <?php
+                    // 结构角色只由组成关系派生；业务性质单独成列，不用“没有子件”推断工序。
                     $childCount = (int) ($material['child_count'] ?? 0);
                     $parentCount = (int) ($material['parent_count'] ?? 0);
-                    if ($childCount > 0) {
-                        $role = 'assembly';
-                        $roleLabel = '定制项';
-                    } elseif ($parentCount > 0) {
-                        $role = 'child';
-                        $roleLabel = '子材料';
-                    } else {
-                        $role = 'process';
-                        $roleLabel = '工序型';
-                    }
+                    $role = (string) ($material['structure_role']
+                        ?? \ProjectO\Modules\MaterialManagement\MaterialItemRole::structureRole($childCount, $parentCount));
+                    $roleLabel = \ProjectO\Modules\MaterialManagement\MaterialItemRole::structureLabel($role);
+                    $nature = (string) ($material['business_nature']
+                        ?? \ProjectO\Modules\MaterialManagement\MaterialItemRole::businessNature($material['category_name'] ?? null));
+                    $natureLabel = \ProjectO\Modules\MaterialManagement\MaterialItemRole::natureLabel($nature);
                     ?>
                     <tr class="material-row"
                         data-material-id="<?= (int) $material['material_id'] ?>"
                         data-search="<?= $escape(mb_strtolower($searchText, 'UTF-8')) ?>"
                         data-category="<?= (int) ($material['category_id'] ?? 0) ?>"
-                        data-kind="<?= $escape($role) ?>">
+                        data-kind="<?= $escape($role) ?>"
+                        data-nature="<?= $escape($nature) ?>">
                         <td class="material-cell-code"><span class="report-code"><?= $escape($material['material_code'] ?: '—') ?></span></td>
                         <td class="material-cell-main">
                             <span class="material-primary"><?= $escape($material['material_name']) ?></span>
@@ -252,7 +252,10 @@ foreach ($materials as $material) {
                         <td class="material-cell-category"><?= $escape($material['category_name'] ?? '未分类') ?></td>
                         <td class="material-cell-unit"><?= $escape($material['unit']) ?></td>
                         <td class="material-cell-status">
-                            <span class="status-badge <?= $role === 'process' ? 'is-amber' : 'is-neutral' ?>"><?= $escape($roleLabel) ?></span>
+                            <span class="status-badge is-neutral" title="结构角色只由材料组成关系派生"><?= $escape($roleLabel) ?></span>
+                            <?php if ($nature === 'process'): ?>
+                                <span class="status-badge is-amber" title="业务性质来自材料分类：工序/人工/措施项不参与送样"><?= $escape($natureLabel) ?></span>
+                            <?php endif; ?>
                             <?php if (($material['sample_required'] ?? 'required') === 'exempt'): ?>
                                 <span class="status-badge is-neutral">无需送样</span>
                             <?php else: ?>
@@ -261,9 +264,9 @@ foreach ($materials as $material) {
                             <?php if ($childCount > 0): ?>
                                 <button type="button" class="material-secondary material-link"
                                         data-dialog-open="material-edit-<?= (int) $material['material_id'] ?>"
-                                        data-focus-composition>定制项 · <?= $childCount ?> 个组件</button>
+                                        data-focus-composition><?= $childCount ?> 个组成子件</button>
                             <?php elseif ((int) ($material['parent_count'] ?? 0) > 0): ?>
-                                <span class="material-secondary">组成子件 · 被 <?= (int) $material['parent_count'] ?> 个父项引用</span>
+                                <span class="material-secondary">被 <?= (int) $material['parent_count'] ?> 个父项引用</span>
                             <?php endif; ?>
                         </td>
                         <td class="material-cell-actions">
@@ -471,7 +474,7 @@ foreach ($materials as $material) {
                  data-composition-section
                  data-parent-id="<?= (int) $material['material_id'] ?>"
                  data-parent-unit="<?= $escape($material['unit']) ?>">
-                <h3>组成关系（定制项 · 父—子单层）</h3>
+                <h3>组成关系（组合父项 · 父—子单层）</h3>
                 <?php $materialCompositions = $compositionsByParent[(int) $material['material_id']] ?? []; ?>
                 <p class="muted">定制整合产品（如玻璃门）由子材料组成，本身默认无需送样，子材料各自独立送样。数量系数 = 每 1 <?= $escape($material['unit']) ?> 父项所需子材料数量（单位取子材料自身单位）；仅支持单层，不能嵌套。组成关系不改变子材料的送样要求。</p>
                 <p class="entry-status composition-status" data-composition-status role="status" aria-live="polite" hidden></p>
