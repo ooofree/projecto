@@ -311,6 +311,9 @@ final class MaterialCatalogService
         // 送样要求：显式传值优先；新建未传默认需送样；编辑未传保留原值
         // （快速录入等不带该字段的入口不改变既有口径）。
         $sampleRequired = $this->optionalSampleRequirement($data['sample_required'] ?? null);
+        if ($categoryId !== null && $this->isProcessCategory($projectId, $categoryId)) {
+            $sampleRequired = 'exempt';
+        }
 
         if ($id === null) {
             return $this->insertMaterialRow($projectId, [
@@ -849,6 +852,28 @@ final class MaterialCatalogService
             $stmt->execute(['project_id' => $projectId, 'id' => $materialId]);
             $stmt->fetchColumn();
         }
+    }
+
+    private function isProcessCategory(int $projectId, int $categoryId): bool
+    {
+        $stmt = $this->db->prepare(
+            'SELECT cat.category_name, parent.category_name AS parent_category_name
+             FROM Material_Categories cat
+             LEFT JOIN Material_Categories parent
+               ON parent.category_id = cat.parent_category_id
+              AND parent.project_id = cat.project_id
+             WHERE cat.project_id = :project_id AND cat.category_id = :category_id'
+        );
+        $stmt->execute(['project_id' => $projectId, 'category_id' => $categoryId]);
+        $row = $stmt->fetch();
+        if ($row === false) {
+            return false;
+        }
+
+        return MaterialItemRole::businessNature(
+            $row['category_name'] !== null ? (string) $row['category_name'] : null,
+            $row['parent_category_name'] !== null ? (string) $row['parent_category_name'] : null
+        ) === MaterialItemRole::NATURE_PROCESS;
     }
 
     /** 已建立组价的材料不能再被挂为纯组成子件。 */

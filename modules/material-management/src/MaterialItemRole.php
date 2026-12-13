@@ -120,6 +120,9 @@ final class MaterialItemRole
         $material['structure_role_label'] = self::structureLabel($role);
         $material['business_nature'] = $nature;
         $material['business_nature_label'] = self::natureLabel($nature);
+        if ($nature === self::NATURE_PROCESS) {
+            $material['sample_required'] = 'exempt';
+        }
 
         return $material;
     }

@@ -3698,6 +3698,11 @@ $processMaterialId = $catalog->saveMaterial(1, [
     'category_id' => (string) $processCategoryId,
     'sample_required' => 'required',
 ]);
+materialTestCheck(
+    (string) $db->query("SELECT sample_required FROM Materials WHERE material_id = {$processMaterialId}")->fetchColumn() === 'exempt'
+        && (int) $db->query("SELECT sample_requirement_explicit FROM Materials WHERE material_id = {$processMaterialId}")->fetchColumn() === 1,
+    'Process items must be persisted as exempt even if the submitted legacy value is required.'
+);
 $roleParentId = $catalog->saveMaterial(1, [
     'material_code' => 'RP-T1',
     'material_name' => '角色测试定制门',
@@ -3752,7 +3757,8 @@ materialTestCheck(
     $roleRows[$processMaterialId]['business_nature'] === 'process'
         && $roleRows[$standaloneMaterialId]['business_nature'] === 'material'
         && $roleRows[$unknownNatureId]['business_nature'] === 'unknown'
-        && $roleRows[$unknownNatureId]['structure_role'] === 'standalone',
+        && $roleRows[$unknownNatureId]['structure_role'] === 'standalone'
+        && $roleRows[$processMaterialId]['sample_required'] === 'exempt',
     'Business nature must come from the material category, never from the absence of compositions.'
 );
 $roleHtml = renderMaterialTestView($plugin->dispatch('materials', []));
