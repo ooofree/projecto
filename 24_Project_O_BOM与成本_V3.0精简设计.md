@@ -3,6 +3,7 @@
 > **定稿状态（2026-11-20）**：用户指令"按推荐"——§4 五项核心决策全部按推荐默认确认（税单层/加成单层/损耗进数量/目录共享/同日取 id 最大）。本稿由"设计提案"转为**已确认完成稿**，是 BOM 与成本新设计的现行定稿。结构/机制细节仍待 DDL 审批与 MySQL 实测（不因此回退为提案）；具体税率数值、抵扣规则、舍入路径仍待业务/评审。
 > **决策记录 DR-1（2026-11-20，用户直接批准）**："单一组成、组价实时引用、删副本表"——**删除 bom_costing_components 副本表**，组价组件**实时引用 Material_Compositions**（唯一组成定义）；废除"复制组成/人工同步组成/来源追溯字段"整套机制；组成变化与价格变化同属输入驱动自动重算。新建表 **11→10**。本记录直接修订下文相关条目，不出新版本号。
 > **决策记录 DR-2（2026-11-20，用户直接批准）**：①加工/机械/人工三张目录**合成一张 resource_catalog**（catalog_type 区分；单一真实表非多态，共享归属不变）；②资源行**去 unit/name 快照，实时读目录**（与 DR-1 组件口径对齐，一切目录信息单一来源）。新建表 **10→8**。资源行/成本价/实际费用的类型化引用列由 4–5 个减为 2–3 个（catalog_id 统一指向 resource_catalog）。
+> **决策记录 DR-3（2026-12-14，用户确认）**：辅材、人工、机械、加工均使用跨项目共享基准价，并允许项目按需维护覆盖价；当前项目有效覆盖价优先，其次取共享基准价，两者均无有效记录则标缺价。材料供应商报价规则不变。此决策修订 DR-2 中“项目成本价隔离”的价格范围，不改变 `resource_catalog` 的共享定义。`Auxiliary_Materials` 仍按项目隔离；辅材跨项目身份映射和共享基准价存储结构待单独设计/审批，禁止按名称或单位猜测匹配。共享基准价维护与项目覆盖价维护须分别执行全局管理授权、当前项目授权，并写审计；具体权限标识待实现设计确定。
 > 日期：2026-11-19 成稿，2026-11-20 定稿。任务性质：只读设计精简。依据：用户指令"**设计要恰到好处，尽量要高效率**"＋已确认业务背景（全新国内项目、CNY、不迁移旧数据、新库已有真实数据）。基准：22 号 V2.2.4＋23 号终审；本稿是它们的**瘦身替代**，不是新增层。
 > 未修改任何源码/数据库，未创建迁移，未开发。标注：【设计提案】【源码已存在】【待业务确认】【待开发验证】。
 > 新库实况（本轮只读核实）：2 个项目（火山引擎展厅/Coding办公室装修）、73 材料、**1 条报价（CNY）**、0 组成、0 辅材、0 招标、43 行测算、15 样品；单位干净（m²/个/套/m），无外币、无复合包装单位。
@@ -49,10 +50,10 @@
 
 **⑤ cost_settings（当前费率配置）**：setting_id PK；project_id；scope_type enum('project','building')；building_id NULL（复合 FK）；building_key 生成列；五费率 decimal(6,4)；created_by/at；updated_by/at。UNIQUE(project_id,building_key)；修改 UPDATE＋同事务审计。继承规则待 B17（推荐整行覆盖）。
 
-**⑥ project_cost_prices（项目成本价，DR-2 后）**：price_id PK；project_id；**aux_id/catalog_id 两个类型化 FK＋恰一 CHECK**（catalog_id→resource_catalog，覆盖加工/机械/人工）；unit_price/currency_code/pricing_unit；valid_from/to NULL；status；created_by/at；updated_by/at。类型化唯一索引×2：(project_id,aux_id)/(project_id,catalog_id)（NULL 不去重）；UNIQUE(project_id,price_id)。
+**⑥ project_cost_prices（项目覆盖成本价）**：当前已落地结构为 price_id PK；project_id；aux_id/catalog_id 两个类型化 FK＋恰一 CHECK；unit_price/currency_code/pricing_unit；valid_from/to；status；created_by/at；updated_by/at。DR-3 后其业务语义是**可选的项目覆盖价**，不是共享基准价的唯一来源。共享基准价需独立存储，并支持对应资源身份及有效性查询；具体表/键/外键尚未定稿，不得在此文档中假定迁移结构。成本结果来源也需能区分项目覆盖与共享基准。
 
-**⑦ resource_catalog（统一资源目录，DR-2）**：catalog_id PK；**catalog_type enum('processing','mechanical','labor') NOT NULL**；name/unit/description；created_by/at；updated_by/at。**共享归属**（B16 已确认）；不带价格（价格在 project_cost_prices）。UNIQUE(catalog_type,name)（同类型不重名，防重复录入）。目录项被资源行/成本价/实际费用引用时受保护删除（RESTRICT）。
-- 辅材目录仍用既有 Auxiliary_Materials（项目内，契约不动）——它带项目归属，与共享的 resource_catalog 性质不同，不合并。
+**⑦ resource_catalog（统一资源目录，DR-2）**：catalog_id PK；**catalog_type enum('processing','mechanical','labor') NOT NULL**；name/unit/description；created_by/at；updated_by/at。**共享归属**（B16 已确认）；目录本身不带价格。共享基准价与可选项目覆盖价分层存储，不能将共享基准价写入某个项目的成本价记录。UNIQUE(catalog_type,name)（同类型不重名，防重复录入）。目录项被资源行/成本价/实际费用引用时受保护删除（RESTRICT）。
+- 辅材条目仍用既有 Auxiliary_Materials（项目内，契约不动）。跨项目共享辅材基准价前，必须确定对应关系的权威身份；不合并辅材表、不按名称/单位自动匹配，身份映射方案待确认。
 
 **⑧ actual_cost_records（实际费用，DR-2 后）**：record_id PK；project_id；building_id NULL；cost_category NOT NULL＋**三对象类型化 FK（material_id/aux_id/catalog_id）＋严格绑定 CHECK**（material↔material_id；auxiliary↔aux_id；processing/mechanical/labor↔catalog_id 且 category＝目标 catalog_type 事务校验；other↔三列全空）；cost_object_key 生成列（仅索引）；description；quantity/unit/unit_price/amount（<>0）；record_type enum('normal','reversal','adjustment')；reversal_of_record_id/adjustment_of_record_id 复合自引用 FK＋恰一 CHECK＋目标 normal 事务校验；currency_code/tax_status/occurred_at/source_type/source_ref/recorded_by。UNIQUE(project_id,record_id)。
 - 冲销/调整规则全保留（累计≤原额/币种单位归属继承/被引用后归属禁改/负向联动分摊）——这些是统计正确性底线，不是过度设计。
@@ -90,21 +91,22 @@
 | C5 组成实时引用（DR-1） | 组成边增/改→组价自动重算反映；边删→对应结果行清理；样品齐套与组价读同一来源一致 |
 - MySQL 实测仍为开发闸门（本轮不执行）。
 
-## 4. 五项核心决策【已确认：2026-11-20 用户"按推荐"】
+## 4. 五项原核心决策与后续补充
 
 | # | 决策 | 确认结论（原推荐默认） | 理由 |
 |---|---|---|---|
 | 1 | 税口径 | **报价录入含税标记；组价成本按不含税口径归集；成品报价税＝单层增值税，不重复计** | 国内增值税场景最简防重口径；具体税率/抵扣规则仍待业务 |
 | 2 | 双重加成（B4） | **单层**：只在项目/楼栋级计管理费＋利润，取消分项级加成 | 国内短周期项目无需两层；旧双层是埃塞项目做法，不作标准 |
 | 3 | 损耗（B14） | **做进数量系数**（calculated_quantity 含损耗），不建显式 loss_rate 字段 | 新数据从零录，录入时直接含损耗最省事；字段预留不启用 |
-| 4 | B16 目录归属 | **加工/机械/人工目录共享**＋项目成本价隔离 | 工种/机械台班单价跨项目通用；项目各自定价互不影响 |
+| 4 | B16（2026-11-20 原决策） | 加工/机械/人工目录共享；当时确认项目成本价隔离 | DR-3 后，价格隔离仅适用于项目覆盖价；共享基准价跨项目通用 |
 | 5 | 取价同日决胜 | **quotation_id 最大**（录入序） | 确定性、零歧义；当前仅 1 条报价，短期不紧迫 |
-- 以上五项**已经用户确认**（2026-11-20"按推荐"）；公式组闸门就此打开，计算逻辑可进入实施准备（DDL 仍需单独审批）。具体税率数值、可抵扣规则、舍入路径仍待业务/评审定案，不在五项之内。
+| DR-3 | 资源共享基准价 | 辅材/人工/机械/加工共享基准价；项目可选覆盖，覆盖优先，均无有效价则缺价 | 用户于 2026-12-14 确认；辅材共享身份映射和存储结构仍待设计 |
+- 原五项决策于 2026-11-20 确认；DR-3 于 2026-12-14 补充并修订 B16 的价格归属。公式组闸门状态不变：DDL 仍需单独审批。具体税率数值、可抵扣规则、舍入路径仍待业务/评审定案。
 
 ## 5. 落地路径（高效率版）
 
 1. ~~决策会：§4 五项＋确认本精简稿~~ **已完成**（2026-11-20 用户"按推荐"，本稿转已确认完成稿）。
-2. **批准最小垂直开发**：8 表 DDL＋3 扩展（专用测试库）→组价 CRUD（组件/资源实时引用）＋串行重算骨架→一条确认公式跑通→C1–C5 实测。**实测反过来验证精简是否足够**；不足再按需加机制（有档案可查）。
+2. **批准最小垂直开发**：DR-3 共享基准价及辅材身份映射先完成方案与 DDL 审批；再结合既有 8 表 DDL＋3 扩展（专用测试库）→组价 CRUD（组件/资源实时引用）＋串行重算骨架→一条确认公式跑通→C1–C5 实测。**实测反过来验证精简是否足够**；不足再按需加机制（有档案可查）。
 3. **并行数据就绪**：72 个材料报价录入（纯业务工作，不依赖开发）；辅材目录/组成关系按项目需要建。
 4. 公式组确认后填充计算；实际费用录入界面随垂直切片一起上（工地早一天能记账，对比早一天有数据）。
 - 不再出修订版本；本稿＋决策结论即为开发依据（DDL 仍需单独审批）。
