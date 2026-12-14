@@ -12,6 +12,8 @@ use Throwable;
 
 final class LaborActualsService
 {
+    private const MAX_BATCH_ROWS = 100;
+
     public function __construct(
         private readonly PDO $db,
         private readonly LaborCrewCatalog $crews,
@@ -60,6 +62,56 @@ final class LaborActualsService
         }
 
         return (int) $this->db->lastInsertId();
+    }
+
+    /**
+     * Save a batch atomically so a partially valid submission cannot silently omit rows.
+     * @param array<mixed> $entries
+     * @return list<int>
+     */
+    public function createBatch(int $projectId, array $entries, int $userId): array
+    {
+        if (count($entries) > self::MAX_BATCH_ROWS) {
+            throw new HttpException('一次最多录入 100 行劳务数据。', 422);
+        }
+
+        $entries = array_values($entries);
+        $rows = [];
+        foreach ($entries as $index => $entry) {
+            if (is_array($entry) && $this->isEmptyEntry($entry)) {
+                continue;
+            }
+            $rows[] = [$index + 1, $entry];
+        }
+        if ($rows === []) {
+            throw new HttpException('请至少填写一条劳务数据。', 422);
+        }
+
+        $this->db->beginTransaction();
+        try {
+            $worklogIds = [];
+            foreach ($rows as [$rowNumber, $entry]) {
+                if (!is_array($entry)) {
+                    throw new HttpException('第' . $rowNumber . '行数据格式无效。', 422);
+                }
+                try {
+                    $worklogIds[] = $this->create($projectId, $entry, $userId);
+                } catch (HttpException $exception) {
+                    throw new HttpException(
+                        '第' . $rowNumber . '行：' . $exception->getMessage(),
+                        $exception->statusCode
+                    );
+                }
+            }
+            $this->db->commit();
+
+            return $worklogIds;
+        } catch (Throwable $exception) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $exception;
+        }
     }
 
     /** @param array<string, mixed> $data */
@@ -286,6 +338,19 @@ final class LaborActualsService
         }
 
         return $value;
+    }
+
+    /** @param array<string, mixed> $entry */
+    private function isEmptyEntry(array $entry): bool
+    {
+        foreach (['catalog_id', 'worker_count', 'building_id', 'crew_id', 'description'] as $key) {
+            $value = $entry[$key] ?? null;
+            if ($value !== null && $value !== '' && (!is_string($value) || trim($value) !== '')) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** @param array<string, mixed> $record */

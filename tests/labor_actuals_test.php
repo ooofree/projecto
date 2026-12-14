@@ -262,4 +262,50 @@ laborActualExpectStatus(
     'Invalid calendar dates must be rejected.'
 );
 
+$batchFirst = array_merge($input, [
+    'building_id' => '',
+    'crew_id' => '',
+    'request_token' => str_repeat('e', 32),
+]);
+$batchSecond = array_merge($input, [
+    'building_id' => '',
+    'crew_id' => '',
+    'catalog_id' => '7',
+    'request_token' => str_repeat('f', 32),
+]);
+$batchIds = $service->createBatch(1, [$batchFirst, [], $batchSecond], 7);
+laborActualCheck(count($batchIds) === 2, 'Batch save must persist valid rows and ignore fully blank rows.');
+$batchCountAfterSuccess = (int) $db->query('SELECT COUNT(*) FROM labor_actual_worklogs')->fetchColumn();
+laborActualExpectStatus(
+    static fn () => $service->createBatch(1, [$batchFirst, [], $batchSecond], 7),
+    409,
+    'Resubmitting a successful batch must be rejected by its per-row request tokens.'
+);
+laborActualCheck(
+    (int) $db->query('SELECT COUNT(*) FROM labor_actual_worklogs')->fetchColumn() === $batchCountAfterSuccess,
+    'A repeated batch submission must not create additional worklogs.'
+);
+$batchCountBeforeFailure = (int) $db->query('SELECT COUNT(*) FROM labor_actual_worklogs')->fetchColumn();
+$invalidBatchSecond = array_merge($batchSecond, [
+    'catalog_id' => '999',
+    'request_token' => str_repeat('9', 32),
+]);
+try {
+    $service->createBatch(1, [
+        array_merge($batchFirst, ['request_token' => str_repeat('8', 32)]),
+        $invalidBatchSecond,
+    ], 7);
+    throw new RuntimeException('An invalid batch row must reject the entire batch.');
+} catch (HttpException $exception) {
+    laborActualCheck(
+        $exception->statusCode === 422 && str_contains($exception->getMessage(), '第2行'),
+        'Batch validation errors must identify the failing row.'
+    );
+}
+$batchCountAfterFailure = (int) $db->query('SELECT COUNT(*) FROM labor_actual_worklogs')->fetchColumn();
+laborActualCheck(
+    $batchCountAfterFailure === $batchCountBeforeFailure,
+    'A failed batch must roll back all earlier rows in the same submission.'
+);
+
 echo "Labor actuals tests passed.\n";

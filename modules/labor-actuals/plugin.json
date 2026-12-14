@@ -18,8 +18,12 @@
     "routes": {
         "GET labor-actuals": "index",
         "POST labor.actual.save": "save",
+        "POST labor.actual.batch_save": "batch_save",
         "POST labor.actual.update": "update"
     },
+    "assets": [
+        "labor-actuals.js"
+    ],
     "migrations": [
         "database/migrations"
     ],
@@ -27,12 +31,12 @@
         {
             "name": "view_labor_actuals",
             "display_name": "查看每日劳务实耗",
-            "description": "查看当前项目每日用工人数、工价快照与施工实耗金额"
+            "description": "查看当前项目每日用工人数、人工工种、日期和备注"
         },
         {
             "name": "manage_labor_actuals",
             "display_name": "登记和更正每日劳务实耗",
-            "description": "登记或更正当前项目每日用工实耗；更正保留前后值审计"
+            "description": "登记或更正当前项目每日劳务数据；更正保留前后值审计"
         }
     ]
 }

@@ -36,6 +36,7 @@ final class LaborActualsPlugin implements PluginInterface, SidebarNavigationProv
         return match ($handler) {
             'index' => $this->index($input),
             'save' => $this->save($input),
+            'batch_save' => $this->saveBatch($input),
             'update' => $this->update($input),
             default => throw new HttpException('未找到对应操作。', 404),
         };
@@ -75,8 +76,24 @@ final class LaborActualsPlugin implements PluginInterface, SidebarNavigationProv
             'laborResources' => $laborResources,
             'editRecord' => $editRecord,
             'canEdit' => Support::hasPermission($this->context->db, 'manage_labor_actuals'),
-            'submissionToken' => bin2hex(random_bytes(16)),
+            'pageScripts' => [['module' => 'labor.actuals', 'file' => 'labor-actuals.js', 'version' => '1']],
         ]);
+    }
+
+    private function saveBatch(array $input): PluginResponse
+    {
+        $projectId = $this->currentProjectIdForWrite();
+        $entries = $input['entries'] ?? null;
+        if (!is_array($entries)) {
+            throw new HttpException('批量劳务数据格式无效。', 422);
+        }
+
+        $worklogIds = $this->actuals->createBatch($projectId, $entries, $this->userId());
+        $count = count($worklogIds);
+        Support::audit($this->context->db, 'labor.actual.batch_create', $count . ' daily labor worklogs recorded.');
+        Support::flash('已成功登记 ' . $count . ' 条每日劳务实耗。');
+
+        return PluginResponse::redirect('?page=labor-actuals');
     }
 
     private function save(array $input): PluginResponse
