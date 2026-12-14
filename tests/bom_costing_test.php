@@ -9,6 +9,8 @@ use ProjectO\Modules\BomCosting\CostingService;
 use ProjectO\Modules\BomCosting\PriceResolver;
 use ProjectO\Modules\BomCosting\RecalcEngine;
 use ProjectO\Modules\BomCosting\ResourceCatalogService;
+use ProjectO\Modules\BomCosting\SharedCostBaselineService;
+use ProjectO\Modules\BomCosting\ProjectAuxiliaryMappingService;
 use ProjectO\Modules\MaterialManagement\MaterialCatalogService;
 use ProjectO\Plugin\PluginContext;
 use ProjectO\Plugin\PluginRegistry;
@@ -49,6 +51,8 @@ $db->exec('CREATE TABLE User_Roles (user_id INTEGER, role_id INTEGER)');
 $db->exec('CREATE TABLE Permissions (permission_id INTEGER PRIMARY KEY AUTOINCREMENT, permission_name TEXT UNIQUE, display_name TEXT, description TEXT, module TEXT)');
 $db->exec('CREATE TABLE Role_Permissions (role_id INTEGER, permission_id INTEGER)');
 $db->exec('CREATE TABLE Plugin_States (plugin_id TEXT PRIMARY KEY, is_enabled INTEGER)');
+$db->exec('CREATE TABLE ProjectO_Migrations (migration TEXT PRIMARY KEY, applied_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+$db->exec("INSERT INTO ProjectO_Migrations (migration) VALUES ('bom.costing/202612140001_shared_cost_baselines.sql')");
 $db->exec('CREATE TABLE System_Settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_by INTEGER, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec('CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, project_id INTEGER, entity_type TEXT, entity_id INTEGER, action TEXT, details TEXT, ip_address TEXT, user_agent TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec('CREATE TABLE project_foundation_archive_records (archive_id INTEGER PRIMARY KEY AUTOINCREMENT, entity_type TEXT, entity_id INTEGER, project_id INTEGER, archived_by INTEGER, archived_at TEXT, UNIQUE(entity_type, entity_id))');
@@ -85,6 +89,27 @@ $db->exec('CREATE TABLE resource_catalog (
     unit TEXT NOT NULL, description TEXT, created_by INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(catalog_type, name)
 )');
+$db->exec('CREATE TABLE shared_auxiliary_catalog (
+    shared_aux_id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, unit TEXT NOT NULL,
+    description TEXT, created_by INTEGER, updated_by INTEGER,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+)');
+$db->exec('CREATE TABLE project_auxiliary_mappings (
+    mapping_id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, aux_id INTEGER NOT NULL,
+    shared_aux_id INTEGER NOT NULL, created_by INTEGER, updated_by INTEGER,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(project_id, aux_id)
+)');
+$db->exec('CREATE TABLE shared_cost_baselines (
+    baseline_id INTEGER PRIMARY KEY AUTOINCREMENT, shared_aux_id INTEGER, catalog_id INTEGER,
+    target_key TEXT GENERATED ALWAYS AS (COALESCE(\'a\' || shared_aux_id, \'c\' || catalog_id)) STORED UNIQUE,
+    unit_price NUMERIC NOT NULL, currency_code TEXT NOT NULL DEFAULT "CNY",
+    pricing_unit TEXT NOT NULL, valid_from TEXT, valid_to TEXT, status TEXT NOT NULL DEFAULT "active",
+    created_by INTEGER, updated_by INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    CHECK((shared_aux_id IS NOT NULL AND catalog_id IS NULL) OR (shared_aux_id IS NULL AND catalog_id IS NOT NULL)),
+    CHECK(unit_price > 0)
+)');
 $db->exec('CREATE TABLE project_cost_prices (
     price_id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, aux_id INTEGER, catalog_id INTEGER,
     unit_price NUMERIC NOT NULL, currency_code TEXT NOT NULL DEFAULT "CNY", pricing_unit TEXT NOT NULL,
@@ -111,7 +136,7 @@ $db->exec('CREATE TABLE cost_line_results (
     result_id INTEGER PRIMARY KEY AUTOINCREMENT, costing_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
     composition_id INTEGER, resource_line_id INTEGER, quantity NUMERIC NOT NULL, unit_price NUMERIC NOT NULL,
     currency_code TEXT NOT NULL DEFAULT "CNY", pricing_unit TEXT NOT NULL, quotation_id INTEGER,
-    project_cost_price_id INTEGER, manual_price NUMERIC, manual_confirmed_by INTEGER,
+    project_cost_price_id INTEGER, shared_cost_baseline_id INTEGER, manual_price NUMERIC, manual_confirmed_by INTEGER,
     source_tax_status TEXT NOT NULL DEFAULT "unknown", mgmt_rate NUMERIC, profit_rate NUMERIC, tax_rate NUMERIC,
     trans_rate NUMERIC, ins_rate NUMERIC, subtotal NUMERIC, mgmt_amount NUMERIC, profit_amount NUMERIC,
     tax_amount NUMERIC, comprehensive NUMERIC, formula_version TEXT NOT NULL DEFAULT "v3.0-structure",
@@ -152,6 +177,10 @@ $db->exec('INSERT INTO User_Roles (user_id, role_id) VALUES (1, 1)');
 $db->exec("INSERT INTO System_Settings (setting_key, setting_value) VALUES ('theme','light'),('language','zh-CN'),('default_country_code','CN'),('default_currency_code','CNY'),('timezone','Asia/Shanghai')");
 
 $registry = new PluginRegistry($db, dirname(__DIR__) . '/modules');
+bomCheck(
+    isset($registry->migrations()['bom.costing/202612140001_shared_cost_baselines.sql']),
+    '共享基准价迁移必须由插件清单发现并进入安装器待执行列表'
+);
 $permissionInsert = $db->prepare('INSERT INTO Permissions (permission_name, display_name, description, module) VALUES (:name, :display_name, :description, :module)');
 $rolePermissionInsert = $db->prepare('INSERT INTO Role_Permissions (role_id, permission_id) VALUES (1, :permission_id)');
 foreach ($registry->permissions() as $permission) {
@@ -174,8 +203,14 @@ $db->exec("INSERT INTO Materials (material_id, project_id, material_code, materi
     (103, 1, 'C-02', '子材料乙', '个'),
     (104, 1, 'A-01', '定制项丙', '个'),
     (105, 1, 'C-03', '子材料丁', '个'),
-    (106, 1, 'I-01', '已组价独立项', '个')");
-$db->exec("INSERT INTO Auxiliary_Materials (aux_id, project_id, aux_name, unit) VALUES (201, 1, '辅材甲', 'm')");
+    (106, 1, 'I-01', '已组价独立项', '个'),
+    (107, 2, 'P-02', '另一项目工序项', '个')");
+$db->exec("INSERT INTO Auxiliary_Materials (aux_id, project_id, aux_name, unit) VALUES
+    (201, 1, '辅材甲', 'm'),
+    (212, 2, '另一项目辅材', 'm'),
+    (213, 1, '未映射辅材', 'm'),
+    (214, 1, '已映射辅材', 'm'),
+    (215, 1, '无基准辅材', 'm')");
 $db->exec("INSERT INTO resource_catalog (catalog_id, catalog_type, name, unit) VALUES (301, 'labor', '木工台班', '台班')");
 
 $costings = new CostingService($db);
@@ -184,6 +219,8 @@ $prices = new PriceResolver($db);
 $recalc = new RecalcEngine($db, $prices);
 $actuals = new ActualCostService($db);
 $catalogSvc = new ResourceCatalogService($db);
+$baselines = new SharedCostBaselineService($db);
+$auxiliaryMappings = new ProjectAuxiliaryMappingService($db);
 
 // ============================================================================
 // 取价四级优先级（B6）：默认报价 → 最新有效报价 → 项目成本价 → 缺价禁零。
@@ -217,14 +254,152 @@ $db->exec("INSERT INTO project_cost_prices (price_id, project_id, aux_id, catalo
 $resolvedAux = $prices->forAuxiliary(1, 201, $today);
 bomCheck($resolvedAux['status'] === 'cost_price', '辅材应取项目成本价');
 bomCheck((float) $resolvedAux['unit_price'] === 12.5, '辅材成本价单价正确');
+$db->exec("UPDATE project_cost_prices SET pricing_unit = 'kg' WHERE price_id = 41");
+bomCheck($prices->forAuxiliary(1, 201, $today)['status'] === 'missing', '辅材项目覆盖价单位不匹配时不得计价');
+$db->exec("UPDATE project_cost_prices SET pricing_unit = 'm' WHERE price_id = 41");
 
 // 目录 301：项目成本价有效行。
 $db->exec("INSERT INTO project_cost_prices (price_id, project_id, aux_id, catalog_id, unit_price, currency_code, pricing_unit, status) VALUES
     (42, 1, NULL, 301, 200.0000, 'CNY', '台班', 'active')");
 $resolvedCat = $prices->forCatalog(1, 301, $today);
 bomCheck($resolvedCat['status'] === 'cost_price', '目录项应取项目成本价');
+$db->exec("UPDATE project_cost_prices SET pricing_unit = 'm' WHERE price_id = 42");
+bomCheck($prices->forCatalog(1, 301, $today)['status'] === 'missing', '目录项项目覆盖价单位不匹配时不得计价');
+$db->exec("UPDATE project_cost_prices SET pricing_unit = '台班' WHERE price_id = 42");
 
 echo "Price resolver four-level tests passed.\n";
+
+// ============================================================================
+// Shared baseline fallback: project override first, explicit auxiliary mapping only.
+// ============================================================================
+$sharedAuxId = $baselines->saveAuxiliary([
+    'name' => '共享辅材甲',
+    'unit' => 'm',
+    'description' => '共享身份，不按名称/单位推断',
+], 1);
+bomCheck($baselines->saveAuxiliary([
+    'shared_aux_id' => (string) $sharedAuxId,
+    'name' => '共享辅材甲',
+    'unit' => 'm',
+    'description' => '共享身份，不按名称/单位推断',
+], 1) === $sharedAuxId, '原样保存共享辅材应视作成功，不得误报记录不存在');
+$baselineAuxId = $baselines->save([
+    'shared_aux_id' => (string) $sharedAuxId,
+    'unit_price' => '15.0000',
+    'currency_code' => 'CNY',
+    'pricing_unit' => 'm',
+    'status' => 'active',
+], 1);
+bomExpectStatus(fn () => $baselines->save([
+    'shared_aux_id' => (string) $sharedAuxId,
+    'unit_price' => '15.0000',
+    'currency_code' => 'CNY',
+    'pricing_unit' => 'kg',
+    'status' => 'active',
+], 1), 422, '共享辅材基准价单位不匹配时应拒绝保存');
+bomExpectStatus(fn () => $baselines->save([
+    'shared_aux_id' => (string) $sharedAuxId,
+    'unit_price' => '15.0000',
+    'currency_code' => 'CNY',
+    'pricing_unit' => 'm',
+    'status' => 'invalid',
+], 1), 422, '无效基准价状态不得静默转为生效');
+$baselineCatalogId = $baselines->save([
+    'catalog_id' => '301',
+    'unit_price' => '180.0000',
+    'currency_code' => 'CNY',
+    'pricing_unit' => '台班',
+    'status' => 'active',
+], 1);
+bomExpectStatus(fn () => $baselines->save([
+    'catalog_id' => '301',
+    'unit_price' => '180.0000',
+    'currency_code' => 'CNY',
+    'pricing_unit' => 'm',
+    'status' => 'active',
+], 1), 422, '目录基准价单位不匹配时应拒绝保存');
+$db->exec("INSERT INTO resource_catalog (catalog_id, catalog_type, name, unit) VALUES (302, 'other', '范围外目录项', '个')");
+bomExpectStatus(fn () => $baselines->save([
+    'catalog_id' => '302',
+    'unit_price' => '1.0000',
+    'currency_code' => 'CNY',
+    'pricing_unit' => '个',
+    'status' => 'active',
+], 1), 422, '共享基准价不得写入范围外目录类型');
+
+// Same target updates in place: no historical baseline row.
+$baselineCatalogUpdated = $baselines->save([
+    'catalog_id' => '301',
+    'unit_price' => '185.0000',
+    'currency_code' => 'CNY',
+    'pricing_unit' => '台班',
+    'status' => 'active',
+], 1);
+bomCheck($baselineCatalogUpdated === $baselineCatalogId, '共享基准价应原位更新而不是新增版本');
+bomCheck(count($baselines->list()) === 2, '每个资源只保留一条当前基准价');
+
+// Auxiliary 201 already has project override 12.5; shared baseline 15 must not win.
+$resolvedAuxOverride = $prices->forAuxiliary(1, 201, $today);
+bomCheck($resolvedAuxOverride['status'] === 'cost_price', '项目辅材覆盖价应优先于共享基准价');
+bomCheck((float) $resolvedAuxOverride['unit_price'] === 12.5, '项目辅材覆盖价应保留原单价');
+
+// Explicit mapping is required. 204 maps, 203 and 205 do not.
+$mappingId = $auxiliaryMappings->save(1, [
+    'aux_id' => '214',
+    'shared_aux_id' => (string) $sharedAuxId,
+], 1);
+bomCheck($mappingId > 0, '显式辅材映射应保存');
+$db->exec("INSERT INTO Auxiliary_Materials (aux_id, project_id, aux_name, unit) VALUES (216, 1, '单位不匹配辅材', 'kg')");
+bomExpectStatus(fn () => $auxiliaryMappings->save(1, [
+    'aux_id' => '216',
+    'shared_aux_id' => (string) $sharedAuxId,
+], 1), 422, '项目辅材与共享辅材单位不匹配时应拒绝映射');
+$resolvedMapped = $prices->forAuxiliary(1, 214, $today);
+bomCheck($resolvedMapped['status'] === 'shared_baseline', '显式映射辅材应使用共享基准价');
+bomCheck((int) $resolvedMapped['shared_cost_baseline_id'] === $baselineAuxId, '共享基准价来源应记录 baseline_id');
+$db->exec("UPDATE Auxiliary_Materials SET unit = 'kg' WHERE project_id = 1 AND aux_id = 214");
+bomCheck($prices->forAuxiliary(1, 214, $today)['status'] === 'missing', '映射后的单位变更不得继续静默应用共享基准价');
+$db->exec("UPDATE Auxiliary_Materials SET unit = 'm' WHERE project_id = 1 AND aux_id = 214");
+$resolvedUnmapped = $prices->forAuxiliary(1, 213, $today);
+bomCheck($resolvedUnmapped['status'] === 'missing', '未映射辅材不得自动回退共享基准价');
+$resolvedMissing = $prices->forAuxiliary(1, 215, $today);
+bomCheck($resolvedMissing['status'] === 'missing' && $resolvedMissing['unit_price'] === null, '无覆盖价和基准价时必须缺价且不得为零');
+
+// Catalog resources have shared identity directly; project 2 has no override.
+$resolvedCatalogBaseline = $prices->forCatalog(2, 301, $today);
+bomCheck($resolvedCatalogBaseline['status'] === 'shared_baseline', '另一项目无覆盖价时应取共享基准价');
+bomCheck((float) $resolvedCatalogBaseline['unit_price'] === 185.0, '另一项目应取共享基准价当前值');
+$db->exec("UPDATE resource_catalog SET unit = 'm' WHERE catalog_id = 301");
+bomCheck($prices->forCatalog(2, 301, $today)['status'] === 'missing', '目录单位变更后不得继续静默应用不匹配基准价');
+$db->exec("UPDATE resource_catalog SET unit = '台班' WHERE catalog_id = 301");
+$baselineCostingId = $costings->ensureCosting(2, 107, 1);
+$costings->saveResource(2, $baselineCostingId, [
+    'resource_type' => 'labor',
+    'catalog_id' => '301',
+    'quantity' => '1',
+], 1);
+$recalc->recalc(2, $baselineCostingId, 1, $today);
+$baselineResult = $costings->listResults(2, $baselineCostingId)[0];
+bomCheck((int) $baselineResult['shared_cost_baseline_id'] === $baselineCatalogId, '重算应持久化共享基准价来源');
+bomCheck($baselineResult['project_cost_price_id'] === null, '共享基准价不得写成项目覆盖价');
+
+// Project-specific update remains in project 1 and never mutates shared baseline.
+$costPrices = new CostPriceService($db);
+$projectOverrideId = $costPrices->save(1, [
+    'aux_id' => '201',
+    'unit_price' => '13.5000',
+    'currency_code' => 'CNY',
+    'pricing_unit' => 'm',
+    'status' => 'active',
+], 1);
+$projectTwoOverrides = $db->prepare('SELECT COUNT(*) FROM project_cost_prices WHERE project_id = 2');
+$projectTwoOverrides->execute();
+bomCheck((int) $projectTwoOverrides->fetchColumn() === 0, '项目覆盖价更新不得写入其他项目');
+bomCheck((float) $prices->forAuxiliary(1, 201, $today)['unit_price'] === 13.5, '项目覆盖价应更新本项目当前行');
+bomCheck((float) $prices->forAuxiliary(1, 214, $today)['unit_price'] === 15.0, '项目覆盖价更新不得改变共享基准价');
+bomCheck($projectOverrideId === 41, '项目覆盖价应更新原项目行');
+
+echo "Shared baseline and explicit mapping tests passed.\n";
 
 // ============================================================================
 // C5 组成实时引用（DR-1）：组成边增/改→重算反映；边删→结果行清理；同一来源一致。
@@ -656,4 +831,42 @@ foreach ($migrationFiles as $migrationFile) {
 bomCheck($lastDeleteRule === 'CASCADE', 'fk_result_composition 最终删除规则应为 CASCADE，实际：' . (string) $lastDeleteRule);
 
 echo "Shared parent-child relation tests passed.\n";
+
+// Shared baseline management is global and guarded by its dedicated permission,
+// independent of a current project or project cost-edit permission.
+$db->exec("DELETE FROM ProjectO_Migrations WHERE migration = 'bom.costing/202612140001_shared_cost_baselines.sql'");
+$baselinePlugin = new BomCostingPlugin(new PluginContext($db, dirname(__DIR__) . '/modules/bom-costing'));
+bomExpectStatus(
+    fn () => $baselinePlugin->dispatch('baselines.index', []),
+    503,
+    '未应用共享基准价迁移时应明确提示升级，而非查询缺失表'
+);
+$db->exec("INSERT INTO ProjectO_Migrations (migration) VALUES ('bom.costing/202612140001_shared_cost_baselines.sql')");
+
+$permissionId = $db->prepare("SELECT permission_id FROM Permissions WHERE permission_name = 'manage_cost_baselines'");
+$permissionId->execute();
+$baselinePermissionId = (int) $permissionId->fetchColumn();
+$baselinePlugin->dispatch('baseline.save', [
+    'shared_aux_id' => (string) $sharedAuxId,
+    'unit_price' => '15.0000',
+    'currency_code' => 'CNY',
+    'pricing_unit' => 'm',
+    'status' => 'active',
+]);
+$auditDetails = (string) $db->query(
+    "SELECT details FROM audit_logs WHERE action = 'bom.baseline.save' ORDER BY id DESC LIMIT 1"
+)->fetchColumn();
+bomCheck(
+    str_contains($auditDetails, 'unit_price=15.0000') && str_contains($auditDetails, 'pricing_unit=m'),
+    '共享基准价审计应记录更新后的价格和单位'
+);
+$db->prepare('DELETE FROM Role_Permissions WHERE role_id = 1 AND permission_id = :permission_id')
+    ->execute(['permission_id' => $baselinePermissionId]);
+bomExpectStatus(
+    fn () => $baselinePlugin->dispatch('baselines.index', []),
+    403,
+    '无专用共享基准价权限时必须拒绝全局维护页'
+);
+
+echo "Shared baseline permission tests passed.\n";
 echo "BOM costing all tests passed.\n";

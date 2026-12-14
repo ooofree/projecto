@@ -5,6 +5,7 @@ foreach ([
     ['costings', 'costings', 'BOM 组价'],
     ['prices', 'cost-prices', '成本价'],
     ['catalog', 'cost-catalog', '资源目录'],
+    ['baselines', 'cost-baselines', '共享基准价'],
     ['actuals', 'actual-costs', '实际费用'],
 ] as [$key, $page, $label]) {
     if (!empty($nav[$key])) {

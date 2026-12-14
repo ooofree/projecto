@@ -11,8 +11,64 @@ $catalogPrices = array_values(array_filter($prices, static fn (array $p): bool =
     <div>
         <p class="eyebrow">项目定价</p>
         <h1>项目成本价</h1>
-        <p class="muted">项目：<?= $escape($currentProject['project_name']) ?>。辅材与加工／机械／人工目录项在本项目内的当前成本价；组价取价四级中的项目成本价即取自本表。材料成本价开关待决策，暂不在此维护。</p>
+        <p class="muted">项目：<?= $escape($currentProject['project_name']) ?>。项目覆盖价优先于共享基准价；未设置有效覆盖价时，辅材仅在明确映射到共享辅材目录后才可回退共享基准价。材料成本价开关待决策，暂不在此维护。</p>
     </div>
+</section>
+
+<section class="panel">
+    <div class="panel-heading"><h2>辅材共享映射（<?= count($auxiliaryMappings) ?>）</h2></div>
+    <?php if ($auxiliaryMappings === []): ?>
+        <p class="empty-state">当前项目尚未明确映射任何辅材；未映射辅材不会使用共享基准价。</p>
+    <?php else: ?>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>项目辅材</th><th>单位</th><th>共享辅材</th><th>共享单位</th><th></th></tr></thead>
+                <tbody>
+                <?php foreach ($auxiliaryMappings as $mapping): ?>
+                    <tr>
+                        <td><strong><?= $escape($mapping['aux_name']) ?></strong></td>
+                        <td><?= $escape($mapping['aux_unit']) ?></td>
+                        <td><?= $escape($mapping['shared_aux_name']) ?></td>
+                        <td><?= $escape($mapping['shared_aux_unit']) ?></td>
+                        <td>
+                            <?php if ($canEdit): ?>
+                                <form method="post" class="inline-form">
+                                    <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+                                    <input type="hidden" name="action" value="cost.project-aux-map.delete">
+                                    <input type="hidden" name="mapping_id" value="<?= (int) $mapping['mapping_id'] ?>">
+                                    <button class="button button-quiet" type="submit">删除映射</button>
+                                </form>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+    <?php if ($canEdit): ?>
+        <form method="post" class="form-grid">
+            <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+            <input type="hidden" name="action" value="cost.project-aux-map.save">
+            <label>项目辅材
+                <select name="aux_id" required>
+                    <option value="">请选择项目辅材</option>
+                    <?php foreach ($auxiliaries as $aux): ?>
+                        <option value="<?= (int) $aux['aux_id'] ?>"><?= $escape($aux['aux_name'] . ' (' . $aux['unit'] . ')') ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <label>共享辅材
+                <select name="shared_aux_id" required>
+                    <option value="">请选择共享辅材</option>
+                    <?php foreach ($sharedAuxiliaryCatalog as $item): ?>
+                        <option value="<?= (int) $item['shared_aux_id'] ?>"><?= $escape($item['name'] . ' (' . $item['unit'] . ')') ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <div class="field-wide"><button class="button button-primary" type="submit">保存显式映射</button></div>
+        </form>
+    <?php endif; ?>
 </section>
 
 <section class="panel">

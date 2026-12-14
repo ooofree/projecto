@@ -8,6 +8,8 @@ use ProjectO\Plugin\PluginRegistry;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
+ob_start();
+
 $db = new PDO('sqlite::memory:', options: [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -22,6 +24,8 @@ $db->exec('CREATE TABLE User_Roles (user_id INTEGER, role_id INTEGER)');
 $db->exec('CREATE TABLE Permissions (permission_id INTEGER PRIMARY KEY AUTOINCREMENT, permission_name TEXT UNIQUE, display_name TEXT, description TEXT, module TEXT)');
 $db->exec('CREATE TABLE Role_Permissions (role_id INTEGER, permission_id INTEGER)');
 $db->exec('CREATE TABLE Plugin_States (plugin_id TEXT PRIMARY KEY, is_enabled INTEGER)');
+$db->exec('CREATE TABLE ProjectO_Migrations (migration TEXT PRIMARY KEY, applied_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+$db->exec("INSERT INTO ProjectO_Migrations (migration) VALUES ('bom.costing/202612140001_shared_cost_baselines.sql')");
 $db->exec('CREATE TABLE System_Settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_by INTEGER, updated_at TEXT)');
 $db->exec('CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, project_id INTEGER, entity_type TEXT, entity_id INTEGER, action TEXT, details TEXT)');
 $db->exec('CREATE TABLE Buildings (building_id INTEGER PRIMARY KEY, project_id INTEGER, building_number TEXT, building_name TEXT)');
@@ -31,10 +35,13 @@ $db->exec('CREATE TABLE Material_Compositions (composition_id INTEGER PRIMARY KE
 $db->exec('CREATE TABLE Auxiliary_Materials (aux_id INTEGER PRIMARY KEY, project_id INTEGER, aux_name TEXT NOT NULL, unit TEXT NOT NULL)');
 $db->exec('CREATE TABLE Material_Quotations (quotation_id INTEGER PRIMARY KEY, project_id INTEGER, supplier_material_id INTEGER, material_id INTEGER, purchase_unit_price NUMERIC NOT NULL, quotation_date TEXT, currency_code TEXT, confirmed_tax_rate NUMERIC NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1, valid_from TEXT, valid_to TEXT, status TEXT, tax_status TEXT, pricing_unit TEXT, UNIQUE(project_id, quotation_id))');
 $db->exec('CREATE TABLE resource_catalog (catalog_id INTEGER PRIMARY KEY, catalog_type TEXT, name TEXT NOT NULL, unit TEXT NOT NULL, description TEXT, created_by INTEGER, created_at TEXT, updated_at TEXT, UNIQUE(catalog_type, name))');
+$db->exec('CREATE TABLE shared_auxiliary_catalog (shared_aux_id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, unit TEXT NOT NULL, description TEXT, created_by INTEGER, updated_by INTEGER, created_at TEXT, updated_at TEXT)');
+$db->exec('CREATE TABLE project_auxiliary_mappings (mapping_id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, aux_id INTEGER NOT NULL, shared_aux_id INTEGER NOT NULL, created_by INTEGER, updated_by INTEGER, created_at TEXT, updated_at TEXT, UNIQUE(project_id, aux_id))');
+$db->exec('CREATE TABLE shared_cost_baselines (baseline_id INTEGER PRIMARY KEY, shared_aux_id INTEGER, catalog_id INTEGER, target_key TEXT UNIQUE, unit_price NUMERIC NOT NULL, currency_code TEXT, pricing_unit TEXT, valid_from TEXT, valid_to TEXT, status TEXT, created_by INTEGER, updated_by INTEGER, created_at TEXT, updated_at TEXT, CHECK((shared_aux_id IS NOT NULL AND catalog_id IS NULL) OR (shared_aux_id IS NULL AND catalog_id IS NOT NULL)))');
 $db->exec('CREATE TABLE project_cost_prices (price_id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, aux_id INTEGER, catalog_id INTEGER, unit_price NUMERIC NOT NULL, currency_code TEXT, pricing_unit TEXT, valid_from TEXT, valid_to TEXT, status TEXT, created_by INTEGER, UNIQUE(project_id, price_id))');
 $db->exec('CREATE TABLE bom_costings (costing_id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, parent_material_id INTEGER NOT NULL, status TEXT, calc_status TEXT, version BIGINT NOT NULL DEFAULT 0, confirmed_by INTEGER, confirmed_at TEXT, created_by INTEGER, created_at TEXT, updated_at TEXT, UNIQUE(project_id, parent_material_id), UNIQUE(project_id, costing_id))');
 $db->exec('CREATE TABLE bom_costing_resources (resource_line_id INTEGER PRIMARY KEY, costing_id INTEGER, project_id INTEGER, resource_type TEXT, aux_id INTEGER, catalog_id INTEGER, material_id INTEGER, resource_key TEXT, quantity NUMERIC NOT NULL, UNIQUE(project_id, resource_line_id))');
-$db->exec('CREATE TABLE cost_line_results (result_id INTEGER PRIMARY KEY, costing_id INTEGER, project_id INTEGER, composition_id INTEGER, resource_line_id INTEGER, quantity NUMERIC NOT NULL, unit_price NUMERIC NOT NULL, currency_code TEXT, pricing_unit TEXT, quotation_id INTEGER, project_cost_price_id INTEGER, manual_price NUMERIC, manual_confirmed_by INTEGER, source_tax_status TEXT, mgmt_rate NUMERIC, profit_rate NUMERIC, tax_rate NUMERIC, trans_rate NUMERIC, ins_rate NUMERIC, subtotal NUMERIC, mgmt_amount NUMERIC, profit_amount NUMERIC, tax_amount NUMERIC, comprehensive NUMERIC, formula_version TEXT, rounding_spec_version TEXT, calculated_at TEXT, calculated_by INTEGER, UNIQUE(project_id, result_id), UNIQUE(costing_id, composition_id), UNIQUE(costing_id, resource_line_id))');
+$db->exec('CREATE TABLE cost_line_results (result_id INTEGER PRIMARY KEY, costing_id INTEGER, project_id INTEGER, composition_id INTEGER, resource_line_id INTEGER, quantity NUMERIC NOT NULL, unit_price NUMERIC NOT NULL, currency_code TEXT, pricing_unit TEXT, quotation_id INTEGER, project_cost_price_id INTEGER, shared_cost_baseline_id INTEGER, manual_price NUMERIC, manual_confirmed_by INTEGER, source_tax_status TEXT, mgmt_rate NUMERIC, profit_rate NUMERIC, tax_rate NUMERIC, trans_rate NUMERIC, ins_rate NUMERIC, subtotal NUMERIC, mgmt_amount NUMERIC, profit_amount NUMERIC, tax_amount NUMERIC, comprehensive NUMERIC, formula_version TEXT, rounding_spec_version TEXT, calculated_at TEXT, calculated_by INTEGER, UNIQUE(project_id, result_id), UNIQUE(costing_id, composition_id), UNIQUE(costing_id, resource_line_id))');
 $db->exec('CREATE TABLE cost_settings (setting_id INTEGER PRIMARY KEY, project_id INTEGER, scope_type TEXT, building_id INTEGER, building_key TEXT, mgmt_rate NUMERIC DEFAULT 0, profit_rate NUMERIC DEFAULT 0, tax_rate NUMERIC DEFAULT 0, trans_rate NUMERIC DEFAULT 0, ins_rate NUMERIC DEFAULT 0, UNIQUE(project_id, building_key))');
 $db->exec('CREATE TABLE actual_cost_records (record_id INTEGER PRIMARY KEY, project_id INTEGER, building_id INTEGER, cost_category TEXT, material_id INTEGER, aux_id INTEGER, catalog_id INTEGER, cost_object_key TEXT, description TEXT, quantity NUMERIC, unit TEXT, unit_price NUMERIC, amount NUMERIC NOT NULL, record_type TEXT, reversal_of_record_id INTEGER, adjustment_of_record_id INTEGER, currency_code TEXT, tax_status TEXT, occurred_at TEXT, recorded_by INTEGER, UNIQUE(project_id, record_id))');
 $db->exec('CREATE TABLE actual_cost_allocations (allocation_id INTEGER PRIMARY KEY, project_id INTEGER, record_id INTEGER, costing_id INTEGER, allocated_amount NUMERIC NOT NULL, allocated_by INTEGER, UNIQUE(record_id, costing_id))');
@@ -75,6 +82,7 @@ function renderPage(PDO $db, string $page, array $params = []): string
 $pages = [
     'costings' => 'BOM 组价',
     'cost-prices' => '项目成本价',
+    'cost-baselines' => '共享成本基准价',
     'cost-catalog' => '资源目录',
     'actual-costs' => '实际费用',
 ];
@@ -92,6 +100,18 @@ foreach ($pages as $page => $heading) {
     }
     echo 'PASS  GET ' . $page . ' 渲染正常（' . $heading . "，布局完整）\n";
 }
+
+$costPricesHtml = renderPage($db, 'cost-prices');
+if (!str_contains($costPricesHtml, '辅材共享映射') || !str_contains($costPricesHtml, '保存显式映射')) {
+    throw new RuntimeException('项目成本价页缺少显式辅材共享映射 UI。');
+}
+$baselineHtml = renderPage($db, 'cost-baselines');
+foreach (['共享辅材目录', '辅材基准价', '资源目录基准价'] as $needle) {
+    if (!str_contains($baselineHtml, $needle)) {
+        throw new RuntimeException("共享基准价页缺少「{$needle}」。");
+    }
+}
+echo "PASS  共享基准价与项目辅材映射 UI 渲染正常\n";
 
 // 资源目录编辑：每行带「编辑」按钮与预填对话框，提交 catalog_id 复用 cost.catalog.save 更新。
 $db->exec("INSERT INTO resource_catalog (catalog_id, catalog_type, name, unit, description) VALUES (301, 'labor', '木工台班', '台班', '模板支设')");
@@ -163,4 +183,17 @@ foreach (['data-combo', 'data-combo-input', 'name="child_material_id"'] as $need
 echo "PASS  GET costing-detail 详情页带成本预览区块\n";
 echo "PASS  添加子材料对话框带搜索组件\n";
 
+$db->exec("DELETE FROM ProjectO_Migrations WHERE migration = 'bom.costing/202612140001_shared_cost_baselines.sql'");
+http_response_code(200);
+$unmigratedPricesHtml = renderPage($db, 'cost-prices');
+if (
+    http_response_code() !== 503
+    || !str_contains($unmigratedPricesHtml, '共享基准价数据库升级尚未应用')
+    || str_contains($unmigratedPricesHtml, '系统发生错误')
+) {
+    throw new RuntimeException('未应用迁移时成本价页应显示明确升级指引，而非泛化 SQL 错误。');
+}
+echo "PASS  未应用共享基准价迁移时返回明确升级提示\n";
+
 echo "BOM costing web smoke passed.\n";
+ob_end_flush();

@@ -100,7 +100,7 @@ child_count = 0 且 parent_count = 0 → 工序型
 | `bom_costings` | 一父材料一份组价头，`UNIQUE(project_id, parent_material_id)` |
 | `bom_costing_resources` | 资源行，`resource_type` ∈ `auxiliary / processing / mechanical / labor / parent_self` |
 | `cost_line_results` | 组价结果行 |
-| `project_cost_prices` | 项目资源覆盖价；共享基准价与辅材跨项目身份映射按 DR-3 另行设计，当前尚未落地 |
+| `project_cost_prices` | 项目资源覆盖价；共享基准价由 `shared_cost_baselines` 每项一条当前记录、更新留审计；辅材经 `project_auxiliary_mappings` 显式映射；SQLite 测试已通过，MySQL 迁移尚未实测 |
 
 ### 4.2 组价候选放开（已落地）
 

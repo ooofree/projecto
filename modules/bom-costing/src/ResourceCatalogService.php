@@ -8,7 +8,7 @@ use ProjectO\HttpException;
 
 /**
  * 统一资源目录（DR-2）：processing/mechanical/labor 单表类型字段，共享归属（B16），不带价格。
- * 价格在 project_cost_prices，按项目隔离。目录项被资源行/成本价/实际费用引用时受 RESTRICT 保护删除。
+ * 共享价格在 shared_cost_baselines，项目覆盖价在 project_cost_prices。目录项被引用时受 RESTRICT 保护删除。
  */
 final class ResourceCatalogService
 {

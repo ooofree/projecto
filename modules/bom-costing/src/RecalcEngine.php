@@ -271,20 +271,22 @@ final class RecalcEngine
                 quantity = VALUES(quantity), unit_price = VALUES(unit_price),
                 currency_code = VALUES(currency_code), pricing_unit = VALUES(pricing_unit),
                 quotation_id = VALUES(quotation_id), project_cost_price_id = VALUES(project_cost_price_id),
+                shared_cost_baseline_id = VALUES(shared_cost_baseline_id),
                 source_tax_status = VALUES(source_tax_status), calculated_at = CURRENT_TIMESTAMP'
             : 'ON CONFLICT(costing_id, composition_id) DO UPDATE SET
                 quantity = excluded.quantity, unit_price = excluded.unit_price,
                 currency_code = excluded.currency_code, pricing_unit = excluded.pricing_unit,
                 quotation_id = excluded.quotation_id, project_cost_price_id = excluded.project_cost_price_id,
+                shared_cost_baseline_id = excluded.shared_cost_baseline_id,
                 source_tax_status = excluded.source_tax_status, calculated_at = CURRENT_TIMESTAMP';
         $stmt = $this->db->prepare(
             'INSERT INTO cost_line_results
                 (costing_id, project_id, composition_id, resource_line_id, quantity, unit_price,
-                 currency_code, pricing_unit, quotation_id, project_cost_price_id, manual_price,
+                 currency_code, pricing_unit, quotation_id, project_cost_price_id, shared_cost_baseline_id, manual_price,
                  manual_confirmed_by, source_tax_status, calculated_by, formula_version, rounding_spec_version)
              VALUES
                 (:costing_id, :project_id, :composition_id, :resource_line_id, :quantity, :unit_price,
-                 :currency_code, :pricing_unit, :quotation_id, :cost_price_id, NULL,
+                 :currency_code, :pricing_unit, :quotation_id, :cost_price_id, :baseline_id, NULL,
                  NULL, :tax_status, :user_id, :formula_version, :rounding_version)
              ' . $conflictClause
         );
@@ -299,6 +301,7 @@ final class RecalcEngine
             'pricing_unit' => $resolved['pricing_unit'] ?? '',
             'quotation_id' => $resolved['quotation_id'],
             'cost_price_id' => $resolved['project_cost_price_id'],
+            'baseline_id' => $resolved['shared_cost_baseline_id'],
             'tax_status' => $resolved['tax_status'],
             'user_id' => $row['userId'],
             'formula_version' => 'v3.0-structure',

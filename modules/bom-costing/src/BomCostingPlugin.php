@@ -13,11 +13,15 @@ use ProjectO\Support;
 
 final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvider
 {
+    private const SHARED_BASELINE_MIGRATION = 'bom.costing/202612140001_shared_cost_baselines.sql';
+
     private CostingService $costings;
     private RecalcEngine $recalc;
     private ActualCostService $actuals;
     private ResourceCatalogService $catalog;
     private CostPriceService $costPrices;
+    private SharedCostBaselineService $baselines;
+    private ProjectAuxiliaryMappingService $auxiliaryMappings;
     private PriceResolver $prices;
 
     public function __construct(private readonly PluginContext $context)
@@ -28,6 +32,8 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         $this->actuals = new ActualCostService($context->db);
         $this->catalog = new ResourceCatalogService($context->db);
         $this->costPrices = new CostPriceService($context->db);
+        $this->baselines = new SharedCostBaselineService($context->db);
+        $this->auxiliaryMappings = new ProjectAuxiliaryMappingService($context->db);
     }
 
     public function dispatch(string $handler, array $input): PluginResponse
@@ -38,6 +44,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
             'costing.preview' => $this->previewCosting($input),
             'catalog.index' => $this->catalogIndex(),
             'prices.index' => $this->pricesIndex(),
+            'baselines.index' => $this->baselinesIndex(),
             'actual.index' => $this->actualIndex(),
             'costing.create' => $this->createCosting($input),
             'resource.save' => $this->saveResource($input),
@@ -51,6 +58,12 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
             'catalog.delete' => $this->deleteCatalog($input),
             'price.save' => $this->savePrice($input),
             'price.delete' => $this->deletePrice($input),
+            'baseline.save' => $this->saveBaseline($input),
+            'baseline.delete' => $this->deleteBaseline($input),
+            'shared-aux.save' => $this->saveSharedAuxiliary($input),
+            'shared-aux.delete' => $this->deleteSharedAuxiliary($input),
+            'project-aux-map.save' => $this->saveProjectAuxiliaryMapping($input),
+            'project-aux-map.delete' => $this->deleteProjectAuxiliaryMapping($input),
             'actual.record.save' => $this->saveRecord($input),
             'actual.reversal.save' => $this->saveReversal($input),
             'actual.adjustment.save' => $this->saveAdjustment($input),
@@ -73,6 +86,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         $previewNotice = null;
         $rawCostingId = $input['costing_id'] ?? null;
         if ($rawCostingId !== null && $rawCostingId !== '') {
+            $this->requireSharedBaselineMigration();
             try {
                 [$selectedCosting, $preview] = $this->costingWithPreview(
                     $projectId,
@@ -108,6 +122,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         $project = $this->context->requireCurrentProject();
         $projectId = (int) $project['project_id'];
         $costingId = $this->requiredId($input['costing_id'] ?? null);
+        $this->requireSharedBaselineMigration();
 
         // 打开详情即按当前有效输入补算一次（输入驱动自动重算，不退草稿）；
         // 并发冲突/锁占用不阻断页面渲染，保留当前态供查看，可手动再算。
@@ -174,6 +189,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
     {
         Support::requirePermission($this->context->db, 'view_costings');
         $projectId = $this->currentProjectId();
+        $this->requireSharedBaselineMigration();
         $costingId = $this->requiredId($input['costing_id'] ?? null);
 
         [$costing, $preview] = $this->costingWithPreview($projectId, $costingId, Support::nowLocal('Y-m-d'));
@@ -369,6 +385,9 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         if ($result['project_cost_price_id'] !== null) {
             return '项目成本价 #' . (int) $result['project_cost_price_id'];
         }
+        if ($result['shared_cost_baseline_id'] !== null) {
+            return '共享基准价 #' . (int) $result['shared_cost_baseline_id'];
+        }
         if ($result['manual_price'] !== null) {
             return '人工确认价';
         }
@@ -398,6 +417,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         Support::requirePermission($this->context->db, 'view_projects');
         $project = $this->context->requireCurrentProject();
         $projectId = (int) $project['project_id'];
+        $this->requireSharedBaselineMigration();
 
         return $this->context->view('cost-prices.php', [
             'title' => '项目成本价',
@@ -405,9 +425,27 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
             'prices' => $this->costPrices->list($projectId),
             'auxiliaries' => $this->projectAuxiliaries($projectId),
             'catalogOptions' => $this->catalog->groupedOptions(),
+            'auxiliaryMappings' => $this->auxiliaryMappings->list($projectId),
+            'sharedAuxiliaryCatalog' => $this->baselines->listAuxiliaryCatalog(),
             'currencies' => \ProjectO\CurrencyCatalog::options(),
             'defaultCurrency' => 'CNY',
             'canEdit' => Support::hasPermission($this->context->db, 'edit_costings'),
+            'nav' => $this->nav(),
+        ]);
+    }
+
+    private function baselinesIndex(): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'manage_cost_baselines');
+        $this->requireSharedBaselineMigration();
+
+        return $this->context->view('cost-baselines.php', [
+            'title' => '共享成本基准价',
+            'baselines' => $this->baselines->list(),
+            'sharedAuxiliaryCatalog' => $this->baselines->listAuxiliaryCatalog(),
+            'catalogOptions' => $this->catalog->groupedOptions(),
+            'currencies' => \ProjectO\CurrencyCatalog::options(),
+            'defaultCurrency' => 'CNY',
             'nav' => $this->nav(),
         ]);
     }
@@ -417,6 +455,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         Support::requirePermission($this->context->db, 'view_costings');
         Support::requirePermission($this->context->db, 'edit_costings');
         $projectId = $this->currentProjectId();
+        $this->requireSharedBaselineMigration();
         $materialId = $this->requiredId($input['material_id'] ?? null);
 
         $costingId = $this->costings->ensureCosting($projectId, $materialId, $this->userId());
@@ -460,6 +499,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         Support::requirePermission($this->context->db, 'view_costings');
         Support::requirePermission($this->context->db, 'edit_costings');
         $projectId = $this->currentProjectId();
+        $this->requireSharedBaselineMigration();
         $costingId = $this->requiredId($input['costing_id'] ?? null);
 
         // 表单校验类错误（类型与目标不匹配、重复行等）不该整页报错：回到本页给提示条，
@@ -485,6 +525,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         Support::requirePermission($this->context->db, 'view_costings');
         Support::requirePermission($this->context->db, 'edit_costings');
         $projectId = $this->currentProjectId();
+        $this->requireSharedBaselineMigration();
         $costingId = $this->requiredId($input['costing_id'] ?? null);
         $lineId = $this->requiredId($input['resource_line_id'] ?? null);
         $this->costings->deleteResource($projectId, $costingId, $lineId);
@@ -505,6 +546,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         Support::requirePermission($this->context->db, 'view_costings');
         Support::requirePermission($this->context->db, 'edit_costings');
         $projectId = $this->currentProjectId();
+        $this->requireSharedBaselineMigration();
         $costingId = $this->requiredId($input['costing_id'] ?? null);
         $costing = $this->costings->requireCosting($projectId, $costingId);
 
@@ -540,6 +582,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         Support::requirePermission($this->context->db, 'view_costings');
         Support::requirePermission($this->context->db, 'edit_costings');
         $projectId = $this->currentProjectId();
+        $this->requireSharedBaselineMigration();
         $costingId = $this->requiredId($input['costing_id'] ?? null);
         $costing = $this->costings->requireCosting($projectId, $costingId);
         $compositionId = $this->requiredId($input['composition_id'] ?? null);
@@ -598,6 +641,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         Support::requirePermission($this->context->db, 'view_costings');
         Support::requirePermission($this->context->db, 'edit_costings');
         $projectId = $this->currentProjectId();
+        $this->requireSharedBaselineMigration();
         $costingId = $this->requiredId($input['costing_id'] ?? null);
         $compositionQuantities = is_array($input['comp_qty'] ?? null) ? $input['comp_qty'] : [];
         $resourceQuantities = is_array($input['res_qty'] ?? null) ? $input['res_qty'] : [];
@@ -667,6 +711,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         Support::requirePermission($this->context->db, 'view_costings');
         Support::requirePermission($this->context->db, 'edit_costings');
         $projectId = $this->currentProjectId();
+        $this->requireSharedBaselineMigration();
         $costingId = $this->requiredId($input['costing_id'] ?? null);
         $this->costings->confirm($projectId, $costingId, $this->userId());
         Support::audit($this->context->db, 'bom.costing.confirm', 'Costing ' . $costingId . ' confirmed.');
@@ -680,6 +725,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         Support::requirePermission($this->context->db, 'view_costings');
         Support::requirePermission($this->context->db, 'edit_costings');
         $projectId = $this->currentProjectId();
+        $this->requireSharedBaselineMigration();
         $costingId = $this->requiredId($input['costing_id'] ?? null);
         $today = Support::nowLocal('Y-m-d');
         $committed = $this->recalc->recalc($projectId, $costingId, $this->userId(), $today);
@@ -731,6 +777,99 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         $this->costPrices->delete($projectId, $priceId);
         Support::audit($this->context->db, 'bom.cost_price.delete', 'Cost price ' . $priceId . ' deleted.');
         Support::flash('成本价已删除。');
+
+        return PluginResponse::redirect('?page=cost-prices');
+    }
+
+    private function saveBaseline(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'manage_cost_baselines');
+        $this->requireSharedBaselineMigration();
+        $id = $this->baselines->save($input, $this->userId());
+        Support::audit(
+            $this->context->db,
+            'bom.baseline.save',
+            'Shared cost baseline ' . $id . ' saved: target='
+                . (string) ($input['shared_aux_id'] ?? $input['catalog_id'] ?? '')
+                . ', unit_price=' . (string) ($input['unit_price'] ?? '')
+                . ', currency=' . (string) ($input['currency_code'] ?? 'CNY')
+                . ', pricing_unit=' . (string) ($input['pricing_unit'] ?? '')
+                . ', status=' . (string) ($input['status'] ?? 'active')
+                . ', valid_from=' . (string) ($input['valid_from'] ?? '')
+                . ', valid_to=' . (string) ($input['valid_to'] ?? '') . '.'
+        );
+        Support::flash('共享成本基准价已保存。');
+
+        return PluginResponse::redirect('?page=cost-baselines');
+    }
+
+    private function deleteBaseline(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'manage_cost_baselines');
+        $this->requireSharedBaselineMigration();
+        $id = $this->requiredId($input['baseline_id'] ?? null);
+        $this->baselines->delete($id);
+        Support::audit($this->context->db, 'bom.baseline.delete', 'Shared cost baseline ' . $id . ' deleted.');
+        Support::flash('共享成本基准价已删除。');
+
+        return PluginResponse::redirect('?page=cost-baselines');
+    }
+
+    private function saveSharedAuxiliary(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'manage_cost_baselines');
+        $this->requireSharedBaselineMigration();
+        $id = $this->baselines->saveAuxiliary($input, $this->userId());
+        Support::audit(
+            $this->context->db,
+            'bom.shared_aux.save',
+            'Shared auxiliary catalog ' . $id . ' saved: name='
+                . (string) ($input['name'] ?? '') . ', unit=' . (string) ($input['unit'] ?? '') . '.'
+        );
+        Support::flash('共享辅材目录已保存。');
+
+        return PluginResponse::redirect('?page=cost-baselines');
+    }
+
+    private function deleteSharedAuxiliary(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'manage_cost_baselines');
+        $this->requireSharedBaselineMigration();
+        $id = $this->requiredId($input['shared_aux_id'] ?? null);
+        $this->baselines->deleteAuxiliary($id);
+        Support::audit($this->context->db, 'bom.shared_aux.delete', 'Shared auxiliary catalog ' . $id . ' deleted.');
+        Support::flash('共享辅材目录已删除。');
+
+        return PluginResponse::redirect('?page=cost-baselines');
+    }
+
+    private function saveProjectAuxiliaryMapping(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'edit_costings');
+        $projectId = $this->currentProjectId();
+        $this->requireSharedBaselineMigration();
+        $id = $this->auxiliaryMappings->save($projectId, $input, $this->userId());
+        Support::audit(
+            $this->context->db,
+            'bom.project_aux_mapping.save',
+            'Project auxiliary mapping ' . $id . ' saved: project=' . $projectId
+                . ', aux=' . (string) ($input['aux_id'] ?? '')
+                . ', shared_aux=' . (string) ($input['shared_aux_id'] ?? '') . '.'
+        );
+        Support::flash('辅材共享映射已保存。');
+
+        return PluginResponse::redirect('?page=cost-prices');
+    }
+
+    private function deleteProjectAuxiliaryMapping(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'edit_costings');
+        $projectId = $this->currentProjectId();
+        $this->requireSharedBaselineMigration();
+        $id = $this->requiredId($input['mapping_id'] ?? null);
+        $this->auxiliaryMappings->delete($projectId, $id);
+        Support::audit($this->context->db, 'bom.project_aux_mapping.delete', 'Project auxiliary mapping ' . $id . ' deleted.');
+        Support::flash('辅材共享映射已删除。');
 
         return PluginResponse::redirect('?page=cost-prices');
     }
@@ -828,6 +967,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
             'prices' => Support::hasPermission($this->context->db, 'view_costings')
                 && Support::hasPermission($this->context->db, 'view_projects'),
             'catalog' => Support::hasPermission($this->context->db, 'view_cost_catalog'),
+            'baselines' => Support::hasPermission($this->context->db, 'manage_cost_baselines'),
             'actuals' => Support::hasPermission($this->context->db, 'view_actual_costs')
                 && Support::hasPermission($this->context->db, 'view_projects'),
         ];
@@ -847,6 +987,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
             ['prices', 'cost-prices', '成本价', '¥', 40],
             ['actuals', 'actual-costs', '实际费用', '￥', 50],
             ['catalog', 'cost-catalog', '资源目录', '⚙', 60],
+            ['baselines', 'cost-baselines', '共享基准价', '◇', 70],
         ] as [$key, $page, $label, $icon, $order]) {
             if (!empty($nav[$key])) {
                 $items[] = ['group' => 'bom', 'page' => $page, 'label' => $label, 'icon' => $icon, 'order' => $order];
@@ -861,6 +1002,45 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         Support::requirePermission($this->context->db, 'view_projects');
 
         return (int) $this->context->requireCurrentProject()['project_id'];
+    }
+
+    private function requireSharedBaselineMigration(): void
+    {
+        $driver = (string) $this->context->db->getAttribute(\PDO::ATTR_DRIVER_NAME);
+        if ($driver === 'mysql') {
+            $tableExists = (int) $this->context->db->query(
+                "SELECT COUNT(*) FROM information_schema.tables
+                 WHERE table_schema = DATABASE() AND table_name = 'ProjectO_Migrations'"
+            )->fetchColumn() > 0;
+        } elseif ($driver === 'sqlite') {
+            $statement = $this->context->db->prepare(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ProjectO_Migrations'"
+            );
+            $statement->execute();
+            $tableExists = $statement->fetchColumn() !== false;
+        } else {
+            throw new HttpException('当前数据库驱动不支持 BOM 迁移状态检查。', 503);
+        }
+
+        if (!$tableExists) {
+            throw $this->sharedBaselineMigrationRequired();
+        }
+
+        $statement = $this->context->db->prepare(
+            'SELECT 1 FROM ProjectO_Migrations WHERE migration = :migration'
+        );
+        $statement->execute(['migration' => self::SHARED_BASELINE_MIGRATION]);
+        if ($statement->fetchColumn() === false) {
+            throw $this->sharedBaselineMigrationRequired();
+        }
+    }
+
+    private function sharedBaselineMigrationRequired(): HttpException
+    {
+        return new HttpException(
+            '共享基准价数据库升级尚未应用，相关页面和组价操作暂不可用。请先在专用测试库验证迁移，再按部署流程应用待处理升级；可使用项目 CLI 升级入口 php bin/install.php。生产库请勿直接手工执行 SQL。',
+            503
+        );
     }
 
     private function requiredId(mixed $value): int

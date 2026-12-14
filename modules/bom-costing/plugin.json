@@ -14,6 +14,7 @@
         "GET costing-detail": "costing.detail",
         "GET cost-catalog": "catalog.index",
         "GET cost-prices": "prices.index",
+        "GET cost-baselines": "baselines.index",
         "GET actual-costs": "actual.index",
         "POST costing.create": "costing.create",
         "POST costing.preview": "costing.preview",
@@ -28,6 +29,12 @@
         "POST cost.catalog.delete": "catalog.delete",
         "POST cost.price.save": "price.save",
         "POST cost.price.delete": "price.delete",
+        "POST cost.baseline.save": "baseline.save",
+        "POST cost.baseline.delete": "baseline.delete",
+        "POST cost.shared-aux.save": "shared-aux.save",
+        "POST cost.shared-aux.delete": "shared-aux.delete",
+        "POST cost.project-aux-map.save": "project-aux-map.save",
+        "POST cost.project-aux-map.delete": "project-aux-map.delete",
         "POST actual.record.save": "actual.record.save",
         "POST actual.reversal.save": "actual.reversal.save",
         "POST actual.adjustment.save": "actual.adjustment.save",
@@ -59,6 +66,11 @@
             "name": "edit_cost_catalog",
             "display_name": "编辑资源目录",
             "description": "维护共享加工/机械/人工目录项"
+        },
+        {
+            "name": "manage_cost_baselines",
+            "display_name": "维护共享成本基准价",
+            "description": "跨项目维护共享辅材目录、辅材/人工/机械/加工基准价"
         },
         {
             "name": "view_actual_costs",
