@@ -9,6 +9,9 @@
         "project.foundation",
         "material.management"
     ],
+    "provides": [
+        "ProjectO\\Contracts\\LaborPriceCatalog"
+    ],
     "routes": {
         "GET costings": "costings",
         "GET costing-detail": "costing.detail",
@@ -31,10 +34,6 @@
         "POST cost.price.delete": "price.delete",
         "POST cost.baseline.save": "baseline.save",
         "POST cost.baseline.delete": "baseline.delete",
-        "POST cost.shared-aux.save": "shared-aux.save",
-        "POST cost.shared-aux.delete": "shared-aux.delete",
-        "POST cost.project-aux-map.save": "project-aux-map.save",
-        "POST cost.project-aux-map.delete": "project-aux-map.delete",
         "POST actual.record.save": "actual.record.save",
         "POST actual.reversal.save": "actual.reversal.save",
         "POST actual.adjustment.save": "actual.adjustment.save",

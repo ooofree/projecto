@@ -359,7 +359,7 @@ final class ActualCostService
             return [$materialId, null, null];
         }
         if ($category === 'auxiliary') {
-            $this->requireProjectAuxiliary($projectId, $auxId);
+            $this->requireAuxiliary($auxId);
             return [null, $auxId, null];
         }
         if (in_array($category, ['processing', 'mechanical', 'labor'], true)) {
@@ -407,15 +407,15 @@ final class ActualCostService
         }
     }
 
-    private function requireProjectAuxiliary(int $projectId, ?int $auxId): void
+    private function requireAuxiliary(?int $auxId): void
     {
         if ($auxId === null) {
             throw new HttpException('辅材费用必须选择辅材。', 422);
         }
-        $stmt = $this->db->prepare('SELECT 1 FROM Auxiliary_Materials WHERE project_id = :project_id AND aux_id = :id');
-        $stmt->execute(['project_id' => $projectId, 'id' => $auxId]);
+        $stmt = $this->db->prepare('SELECT 1 FROM Auxiliary_Materials WHERE aux_id = :id');
+        $stmt->execute(['id' => $auxId]);
         if ($stmt->fetchColumn() === false) {
-            throw new HttpException('辅材不存在或不属于当前项目。', 404);
+            throw new HttpException('共享辅材不存在。', 404);
         }
     }
 

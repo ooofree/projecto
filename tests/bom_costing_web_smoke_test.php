@@ -25,19 +25,17 @@ $db->exec('CREATE TABLE Permissions (permission_id INTEGER PRIMARY KEY AUTOINCRE
 $db->exec('CREATE TABLE Role_Permissions (role_id INTEGER, permission_id INTEGER)');
 $db->exec('CREATE TABLE Plugin_States (plugin_id TEXT PRIMARY KEY, is_enabled INTEGER)');
 $db->exec('CREATE TABLE ProjectO_Migrations (migration TEXT PRIMARY KEY, applied_at TEXT DEFAULT CURRENT_TIMESTAMP)');
-$db->exec("INSERT INTO ProjectO_Migrations (migration) VALUES ('bom.costing/202612140001_shared_cost_baselines.sql')");
+$db->exec("INSERT INTO ProjectO_Migrations (migration) VALUES ('bom.costing/202612140002_unify_auxiliary_catalog.sql')");
 $db->exec('CREATE TABLE System_Settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_by INTEGER, updated_at TEXT)');
 $db->exec('CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, project_id INTEGER, entity_type TEXT, entity_id INTEGER, action TEXT, details TEXT)');
 $db->exec('CREATE TABLE Buildings (building_id INTEGER PRIMARY KEY, project_id INTEGER, building_number TEXT, building_name TEXT)');
 $db->exec('CREATE TABLE Material_Categories (category_id INTEGER PRIMARY KEY AUTOINCREMENT, category_name TEXT NOT NULL, parent_category_id INTEGER, sort_order INTEGER NOT NULL DEFAULT 0)');
 $db->exec('CREATE TABLE Materials (material_id INTEGER PRIMARY KEY, project_id INTEGER, material_code TEXT, material_name TEXT NOT NULL, unit TEXT NOT NULL, category_id INTEGER, default_quotation_id INTEGER, UNIQUE(project_id, material_code))');
 $db->exec('CREATE TABLE Material_Compositions (composition_id INTEGER PRIMARY KEY, project_id INTEGER, parent_material_id INTEGER, child_material_id INTEGER, quantity NUMERIC NOT NULL, UNIQUE(project_id, parent_material_id, child_material_id), UNIQUE(project_id, composition_id))');
-$db->exec('CREATE TABLE Auxiliary_Materials (aux_id INTEGER PRIMARY KEY, project_id INTEGER, aux_name TEXT NOT NULL, unit TEXT NOT NULL)');
+$db->exec('CREATE TABLE Auxiliary_Materials (aux_id INTEGER PRIMARY KEY, aux_name TEXT NOT NULL, unit TEXT NOT NULL, description TEXT, created_by INTEGER, updated_by INTEGER, UNIQUE(aux_name))');
 $db->exec('CREATE TABLE Material_Quotations (quotation_id INTEGER PRIMARY KEY, project_id INTEGER, supplier_material_id INTEGER, material_id INTEGER, purchase_unit_price NUMERIC NOT NULL, quotation_date TEXT, currency_code TEXT, confirmed_tax_rate NUMERIC NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1, valid_from TEXT, valid_to TEXT, status TEXT, tax_status TEXT, pricing_unit TEXT, UNIQUE(project_id, quotation_id))');
 $db->exec('CREATE TABLE resource_catalog (catalog_id INTEGER PRIMARY KEY, catalog_type TEXT, name TEXT NOT NULL, unit TEXT NOT NULL, description TEXT, created_by INTEGER, created_at TEXT, updated_at TEXT, UNIQUE(catalog_type, name))');
-$db->exec('CREATE TABLE shared_auxiliary_catalog (shared_aux_id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, unit TEXT NOT NULL, description TEXT, created_by INTEGER, updated_by INTEGER, created_at TEXT, updated_at TEXT)');
-$db->exec('CREATE TABLE project_auxiliary_mappings (mapping_id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, aux_id INTEGER NOT NULL, shared_aux_id INTEGER NOT NULL, created_by INTEGER, updated_by INTEGER, created_at TEXT, updated_at TEXT, UNIQUE(project_id, aux_id))');
-$db->exec('CREATE TABLE shared_cost_baselines (baseline_id INTEGER PRIMARY KEY, shared_aux_id INTEGER, catalog_id INTEGER, target_key TEXT UNIQUE, unit_price NUMERIC NOT NULL, currency_code TEXT, pricing_unit TEXT, valid_from TEXT, valid_to TEXT, status TEXT, created_by INTEGER, updated_by INTEGER, created_at TEXT, updated_at TEXT, CHECK((shared_aux_id IS NOT NULL AND catalog_id IS NULL) OR (shared_aux_id IS NULL AND catalog_id IS NOT NULL)))');
+$db->exec('CREATE TABLE shared_cost_baselines (baseline_id INTEGER PRIMARY KEY, aux_id INTEGER, catalog_id INTEGER, target_key TEXT UNIQUE, unit_price NUMERIC NOT NULL, currency_code TEXT, pricing_unit TEXT, valid_from TEXT, valid_to TEXT, status TEXT, created_by INTEGER, updated_by INTEGER, created_at TEXT, updated_at TEXT, CHECK((aux_id IS NOT NULL AND catalog_id IS NULL) OR (aux_id IS NULL AND catalog_id IS NOT NULL)))');
 $db->exec('CREATE TABLE project_cost_prices (price_id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, aux_id INTEGER, catalog_id INTEGER, unit_price NUMERIC NOT NULL, currency_code TEXT, pricing_unit TEXT, valid_from TEXT, valid_to TEXT, status TEXT, created_by INTEGER, UNIQUE(project_id, price_id))');
 $db->exec('CREATE TABLE bom_costings (costing_id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, parent_material_id INTEGER NOT NULL, status TEXT, calc_status TEXT, version BIGINT NOT NULL DEFAULT 0, confirmed_by INTEGER, confirmed_at TEXT, created_by INTEGER, created_at TEXT, updated_at TEXT, UNIQUE(project_id, parent_material_id), UNIQUE(project_id, costing_id))');
 $db->exec('CREATE TABLE bom_costing_resources (resource_line_id INTEGER PRIMARY KEY, costing_id INTEGER, project_id INTEGER, resource_type TEXT, aux_id INTEGER, catalog_id INTEGER, material_id INTEGER, resource_key TEXT, quantity NUMERIC NOT NULL, UNIQUE(project_id, resource_line_id))');
@@ -79,12 +77,23 @@ function renderPage(PDO $db, string $page, array $params = []): string
     return (string) ob_get_clean();
 }
 
+function submitAction(PDO $db, string $page, array $input): string
+{
+    $_GET = ['page' => $page];
+    $_POST = ['csrf_token' => $_SESSION['csrf_token']] + $input;
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    ob_start();
+    (new Application($db))->run();
+    return (string) ob_get_clean();
+}
+
 $pages = [
     'costings' => 'BOM 组价',
     'cost-prices' => '项目成本价',
     'cost-baselines' => '共享成本基准价',
     'cost-catalog' => '资源目录',
     'actual-costs' => '实际费用',
+    'auxiliary-materials' => '共享辅材目录',
 ];
 foreach ($pages as $page => $heading) {
     $html = renderPage($db, $page);
@@ -101,17 +110,58 @@ foreach ($pages as $page => $heading) {
     echo 'PASS  GET ' . $page . ' 渲染正常（' . $heading . "，布局完整）\n";
 }
 
+$actualCostsHtml = renderPage($db, 'actual-costs');
+$actualCostsNav = [];
+preg_match('/<nav class="module-nav".*?<\/nav>/s', $actualCostsHtml, $actualCostsNav);
+if (!isset($actualCostsNav[0]) || str_contains($actualCostsNav[0], '?page=actual-costs')) {
+    throw new RuntimeException('实际费用页面不得再出现在 BOM 组价模块的页内导航中。');
+}
+echo "PASS  实际费用与 BOM 页内导航分离\n";
+
 $costPricesHtml = renderPage($db, 'cost-prices');
-if (!str_contains($costPricesHtml, '辅材共享映射') || !str_contains($costPricesHtml, '保存显式映射')) {
-    throw new RuntimeException('项目成本价页缺少显式辅材共享映射 UI。');
+if (!str_contains($costPricesHtml, '无需逐项目映射') || str_contains($costPricesHtml, '辅材共享映射')) {
+    throw new RuntimeException('项目成本价页未体现辅材直接引用共享目录。');
 }
 $baselineHtml = renderPage($db, 'cost-baselines');
-foreach (['共享辅材目录', '辅材基准价', '资源目录基准价'] as $needle) {
+foreach (['辅材直接引用材料管理中的共享目录', '辅材基准价', '资源目录基准价'] as $needle) {
     if (!str_contains($baselineHtml, $needle)) {
         throw new RuntimeException("共享基准价页缺少「{$needle}」。");
     }
 }
-echo "PASS  共享基准价与项目辅材映射 UI 渲染正常\n";
+echo "PASS  共享基准价与辅材直接引用 UI 渲染正常\n";
+
+$permissionLookup = $db->prepare('SELECT permission_id FROM Permissions WHERE permission_name = :name');
+$permissionLookup->execute(['name' => 'view_auxiliary_catalog']);
+$viewAuxiliaryPermissionId = (int) $permissionLookup->fetchColumn();
+$rolePermissionDelete = $db->prepare('DELETE FROM Role_Permissions WHERE role_id = 1 AND permission_id = :id');
+$rolePermissionInsert = $db->prepare('INSERT INTO Role_Permissions (role_id, permission_id) VALUES (1, :id)');
+$rolePermissionDelete->execute(['id' => $viewAuxiliaryPermissionId]);
+http_response_code(200);
+$deniedAuxiliaryPage = renderPage($db, 'auxiliary-materials');
+if (http_response_code() !== 403 || !str_contains($deniedAuxiliaryPage, '您没有权限')) {
+    throw new RuntimeException('共享辅材目录必须由 view_auxiliary_catalog 服务端授权。');
+}
+$rolePermissionInsert->execute(['id' => $viewAuxiliaryPermissionId]);
+
+$permissionLookup->execute(['name' => 'manage_auxiliary_catalog']);
+$manageAuxiliaryPermissionId = (int) $permissionLookup->fetchColumn();
+$rolePermissionDelete->execute(['id' => $manageAuxiliaryPermissionId]);
+http_response_code(200);
+$readOnlyAuxiliaryPage = renderPage($db, 'auxiliary-materials');
+if (str_contains($readOnlyAuxiliaryPage, 'material.auxiliary.save')) {
+    throw new RuntimeException('缺少 manage_auxiliary_catalog 时不得渲染辅材写入表单。');
+}
+http_response_code(200);
+$deniedAuxiliaryWrite = submitAction($db, 'auxiliary-materials', [
+    'action' => 'material.auxiliary.save',
+    'aux_name' => '未授权辅材',
+    'unit' => 'm',
+]);
+if (http_response_code() !== 403 || !str_contains($deniedAuxiliaryWrite, '您没有权限')) {
+    throw new RuntimeException('辅材目录写入必须由 manage_auxiliary_catalog 服务端授权。');
+}
+$rolePermissionInsert->execute(['id' => $manageAuxiliaryPermissionId]);
+echo "PASS  共享辅材目录读写权限由服务端分别校验\n";
 
 // 资源目录编辑：每行带「编辑」按钮与预填对话框，提交 catalog_id 复用 cost.catalog.save 更新。
 $db->exec("INSERT INTO resource_catalog (catalog_id, catalog_type, name, unit, description) VALUES (301, 'labor', '木工台班', '台班', '模板支设')");
@@ -183,17 +233,28 @@ foreach (['data-combo', 'data-combo-input', 'name="child_material_id"'] as $need
 echo "PASS  GET costing-detail 详情页带成本预览区块\n";
 echo "PASS  添加子材料对话框带搜索组件\n";
 
-$db->exec("DELETE FROM ProjectO_Migrations WHERE migration = 'bom.costing/202612140001_shared_cost_baselines.sql'");
+$db->exec("DELETE FROM ProjectO_Migrations WHERE migration = 'bom.costing/202612140002_unify_auxiliary_catalog.sql'");
 http_response_code(200);
 $unmigratedPricesHtml = renderPage($db, 'cost-prices');
 if (
     http_response_code() !== 503
-    || !str_contains($unmigratedPricesHtml, '共享基准价数据库升级尚未应用')
+    || !str_contains($unmigratedPricesHtml, '辅材目录与共享基准价数据库升级尚未应用')
     || str_contains($unmigratedPricesHtml, '系统发生错误')
 ) {
     throw new RuntimeException('未应用迁移时成本价页应显示明确升级指引，而非泛化 SQL 错误。');
 }
-echo "PASS  未应用共享基准价迁移时返回明确升级提示\n";
+echo "PASS  未应用辅材目录迁移时返回明确升级提示\n";
+
+http_response_code(200);
+$unmigratedLaborHtml = renderPage($db, 'labor-actuals');
+if (
+    http_response_code() !== 503
+    || !str_contains($unmigratedLaborHtml, '每日劳务实耗数据库迁移尚未应用')
+    || str_contains($unmigratedLaborHtml, '系统发生错误')
+) {
+    throw new RuntimeException('未应用劳务实耗迁移时应显示明确升级指引，而非泛化数据库错误。');
+}
+echo "PASS  未应用每日劳务迁移时返回明确升级提示\n";
 
 echo "BOM costing web smoke passed.\n";
 ob_end_flush();

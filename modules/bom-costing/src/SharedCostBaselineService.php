@@ -20,100 +20,28 @@ final class SharedCostBaselineService
     public function list(): array
     {
         $stmt = $this->db->prepare(
-            'SELECT b.baseline_id, b.shared_aux_id, b.catalog_id, b.unit_price,
+            'SELECT b.baseline_id, b.aux_id, b.catalog_id, b.unit_price,
                     b.currency_code, b.pricing_unit, b.valid_from, b.valid_to, b.status,
                     b.created_at, b.updated_at,
-                    a.name AS shared_aux_name, a.unit AS shared_aux_unit,
+                    a.aux_name, a.unit AS aux_unit,
                     c.name AS catalog_name, c.unit AS catalog_unit, c.catalog_type
              FROM shared_cost_baselines b
-             LEFT JOIN shared_auxiliary_catalog a ON a.shared_aux_id = b.shared_aux_id
+             LEFT JOIN Auxiliary_Materials a ON a.aux_id = b.aux_id
              LEFT JOIN resource_catalog c ON c.catalog_id = b.catalog_id
-             ORDER BY COALESCE(c.catalog_type, \'auxiliary\'), COALESCE(a.name, c.name), b.baseline_id'
+             ORDER BY COALESCE(c.catalog_type, \'auxiliary\'), COALESCE(a.aux_name, c.name), b.baseline_id'
         );
         $stmt->execute();
 
         return $stmt->fetchAll();
-    }
-
-    /** @return list<array<string, mixed>> */
-    public function listAuxiliaryCatalog(): array
-    {
-        $stmt = $this->db->prepare(
-            'SELECT shared_aux_id, name, unit, description, created_at, updated_at
-             FROM shared_auxiliary_catalog ORDER BY name, shared_aux_id'
-        );
-        $stmt->execute();
-
-        return $stmt->fetchAll();
-    }
-
-    /** @param array<string, mixed> $data */
-    public function saveAuxiliary(array $data, int $userId): int
-    {
-        $id = $this->optionalId($data['shared_aux_id'] ?? null);
-        $name = $this->requiredText($data, 'name', 255, '共享辅材名称');
-        $unit = $this->requiredText($data, 'unit', 50, '单位');
-        $description = $this->optionalText($data, 'description', 20000, '说明');
-        $this->assertAuxiliaryNameUnique($name, $id);
-
-        if ($id === null) {
-            $stmt = $this->db->prepare(
-                'INSERT INTO shared_auxiliary_catalog (name, unit, description, created_by, updated_by)
-                 VALUES (:name, :unit, :description, :created_by, :updated_by)'
-            );
-            $stmt->execute([
-                'name' => $name,
-                'unit' => $unit,
-                'description' => $description,
-                'created_by' => $userId,
-                'updated_by' => $userId,
-            ]);
-
-            return (int) $this->db->lastInsertId();
-        }
-
-        $stmt = $this->db->prepare(
-            'UPDATE shared_auxiliary_catalog
-             SET name = :name, unit = :unit, description = :description, updated_by = :user_id
-             WHERE shared_aux_id = :id'
-        );
-        $stmt->execute([
-            'name' => $name,
-            'unit' => $unit,
-            'description' => $description,
-            'user_id' => $userId,
-            'id' => $id,
-        ]);
-        if ($stmt->rowCount() !== 1 && !$this->auxiliaryExists($id)) {
-            throw new HttpException('共享辅材不存在。', 404);
-        }
-
-        return $id;
-    }
-
-    public function deleteAuxiliary(int $sharedAuxId): void
-    {
-        $stmt = $this->db->prepare('DELETE FROM shared_auxiliary_catalog WHERE shared_aux_id = :id');
-        try {
-            $stmt->execute(['id' => $sharedAuxId]);
-        } catch (\PDOException $exception) {
-            if (!$this->isForeignKeyRestriction($exception)) {
-                throw $exception;
-            }
-            throw new HttpException('该共享辅材已被基准价或项目映射引用，不能删除。', 422);
-        }
-        if ($stmt->rowCount() !== 1) {
-            throw new HttpException('共享辅材不存在。', 404);
-        }
     }
 
     /** @param array<string, mixed> $data */
     public function save(array $data, int $userId): int
     {
-        $sharedAuxId = $this->optionalId($data['shared_aux_id'] ?? null);
+        $auxId = $this->optionalId($data['aux_id'] ?? null);
         $catalogId = $this->optionalId($data['catalog_id'] ?? null);
-        if (($sharedAuxId === null) === ($catalogId === null)) {
-            throw new HttpException('必须且只能选择一个共享辅材或资源目录项作为基准价对象。', 422);
+        if (($auxId === null) === ($catalogId === null)) {
+            throw new HttpException('必须且只能选择一个辅材或资源目录项作为基准价对象。', 422);
         }
 
         $unitPrice = $this->positiveDecimal($data['unit_price'] ?? null, '基准单价');
@@ -132,8 +60,8 @@ final class SharedCostBaselineService
             throw new HttpException('失效日期不能早于生效日期。', 422);
         }
 
-        if ($sharedAuxId !== null) {
-            $targetUnit = $this->requireAuxiliary($sharedAuxId);
+        if ($auxId !== null) {
+            $targetUnit = $this->requireAuxiliary($auxId);
         } else {
             $targetUnit = $this->requireCatalog((int) $catalogId);
         }
@@ -141,7 +69,7 @@ final class SharedCostBaselineService
             throw new HttpException('基准价计价单位必须与资源单位一致；当前不支持单位换算。', 422);
         }
 
-        $existing = $this->findTargetRow($sharedAuxId, $catalogId);
+        $existing = $this->findTargetRow($auxId, $catalogId);
         if ($existing !== null) {
             $stmt = $this->db->prepare(
                 'UPDATE shared_cost_baselines
@@ -166,14 +94,14 @@ final class SharedCostBaselineService
 
         $stmt = $this->db->prepare(
             'INSERT INTO shared_cost_baselines
-                (shared_aux_id, catalog_id, unit_price, currency_code, pricing_unit,
+                (aux_id, catalog_id, unit_price, currency_code, pricing_unit,
                  valid_from, valid_to, status, created_by, updated_by)
              VALUES
-                (:shared_aux_id, :catalog_id, :unit_price, :currency, :pricing_unit,
+                (:aux_id, :catalog_id, :unit_price, :currency, :pricing_unit,
                  :valid_from, :valid_to, :status, :created_by, :updated_by)'
         );
         $stmt->execute([
-            'shared_aux_id' => $sharedAuxId,
+            'aux_id' => $auxId,
             'catalog_id' => $catalogId,
             'unit_price' => $unitPrice,
             'currency' => $currency,
@@ -204,13 +132,13 @@ final class SharedCostBaselineService
         }
     }
 
-    private function findTargetRow(?int $sharedAuxId, ?int $catalogId): ?int
+    private function findTargetRow(?int $auxId, ?int $catalogId): ?int
     {
         $sql = 'SELECT baseline_id FROM shared_cost_baselines';
         $params = [];
-        if ($sharedAuxId !== null) {
-            $sql .= ' WHERE shared_aux_id = :id';
-            $params['id'] = $sharedAuxId;
+        if ($auxId !== null) {
+            $sql .= ' WHERE aux_id = :id';
+            $params['id'] = $auxId;
         } else {
             $sql .= ' WHERE catalog_id = :id';
             $params['id'] = $catalogId;
@@ -222,24 +150,16 @@ final class SharedCostBaselineService
         return $id === false ? null : (int) $id;
     }
 
-    private function requireAuxiliary(int $sharedAuxId): string
+    private function requireAuxiliary(int $auxId): string
     {
-        $stmt = $this->db->prepare('SELECT unit FROM shared_auxiliary_catalog WHERE shared_aux_id = :id');
-        $stmt->execute(['id' => $sharedAuxId]);
+        $stmt = $this->db->prepare('SELECT unit FROM Auxiliary_Materials WHERE aux_id = :id');
+        $stmt->execute(['id' => $auxId]);
         $unit = $stmt->fetchColumn();
         if ($unit === false) {
-            throw new HttpException('共享辅材不存在。', 404);
+            throw new HttpException('辅材不存在。', 404);
         }
 
         return (string) $unit;
-    }
-
-    private function auxiliaryExists(int $sharedAuxId): bool
-    {
-        $stmt = $this->db->prepare('SELECT 1 FROM shared_auxiliary_catalog WHERE shared_aux_id = :id');
-        $stmt->execute(['id' => $sharedAuxId]);
-
-        return $stmt->fetchColumn() !== false;
     }
 
     private function requireCatalog(int $catalogId): string
@@ -257,42 +177,11 @@ final class SharedCostBaselineService
         return (string) $catalog['unit'];
     }
 
-    private function assertAuxiliaryNameUnique(string $name, ?int $excludeId): void
-    {
-        $sql = 'SELECT shared_aux_id FROM shared_auxiliary_catalog WHERE name = :name';
-        $params = ['name' => $name];
-        if ($excludeId !== null) {
-            $sql .= ' AND shared_aux_id <> :id';
-            $params['id'] = $excludeId;
-        }
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute($params);
-        if ($stmt->fetchColumn() !== false) {
-            throw new HttpException('共享辅材名称已存在。', 422);
-        }
-    }
-
     private function requiredText(array $data, string $key, int $maxLength, string $label): string
     {
         $value = trim((string) ($data[$key] ?? ''));
         if ($value === '' || mb_strlen($value) > $maxLength) {
             throw new HttpException($label . '不能为空且不超过 ' . $maxLength . ' 字。', 422);
-        }
-
-        return $value;
-    }
-
-    private function optionalText(array $data, string $key, int $maxLength, string $label): ?string
-    {
-        if (!array_key_exists($key, $data) || $data[$key] === null || $data[$key] === '') {
-            return null;
-        }
-        if (!is_string($data[$key])) {
-            throw new HttpException($label . '格式无效。', 422);
-        }
-        $value = trim($data[$key]);
-        if (mb_strlen($value) > $maxLength) {
-            throw new HttpException($label . '不超过 ' . $maxLength . ' 字。', 422);
         }
 
         return $value;

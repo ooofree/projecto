@@ -10,7 +10,7 @@ use PDO;
  *   ① 当前有效默认报价（人工选定，契约不动）
  *   ② 最新有效报价（无默认或默认失效时回退；先过滤有效性，再按生效日排序，同日 quotation_id 最大）
  *   ③ 项目覆盖价（辅材/目录项有效记录）
- *   ④ 共享基准价（辅材仅经显式映射；目录项按共享身份）
+ *   ④ 共享基准价（辅材和目录项直接引用全局资源身份）
  *   ⑤ 缺价：返回 missing，禁按零、禁伪装完整。
  *
  * 本类只解析"当前有效输入"，不做金额公式计算（税率/抵扣/舍入定案前不落数值公式）。
@@ -72,7 +72,7 @@ final class PriceResolver
     }
 
     /**
-     * 解析辅材取价：项目覆盖价优先；未命中时只通过显式辅材映射读取共享基准价。
+     * 解析辅材取价：项目覆盖价优先；未命中时按全局辅材 ID 直接读取共享基准价。
      */
     public function forAuxiliary(int $projectId, int $auxId, string $today): array
     {
@@ -82,7 +82,7 @@ final class PriceResolver
             'SELECT p.price_id, p.unit_price, p.currency_code, p.pricing_unit,
                     a.unit AS resource_unit
              FROM project_cost_prices p
-             JOIN Auxiliary_Materials a ON a.project_id = p.project_id AND a.aux_id = p.aux_id
+             JOIN Auxiliary_Materials a ON a.aux_id = p.aux_id
              WHERE p.project_id = :project_id AND p.aux_id = :aux_id
                AND p.status = :active
                AND (p.valid_from IS NULL OR p.valid_from <= :today_from)
@@ -107,19 +107,16 @@ final class PriceResolver
 
         $stmt = $this->db->prepare(
             'SELECT b.baseline_id, b.unit_price, b.currency_code, b.pricing_unit,
-                    a.unit AS project_unit, s.unit AS shared_unit
-             FROM project_auxiliary_mappings m
-             JOIN Auxiliary_Materials a ON a.project_id = m.project_id AND a.aux_id = m.aux_id
-             JOIN shared_auxiliary_catalog s ON s.shared_aux_id = m.shared_aux_id
-             JOIN shared_cost_baselines b ON b.shared_aux_id = m.shared_aux_id
-             WHERE m.project_id = :project_id AND m.aux_id = :aux_id
+                    a.unit AS resource_unit
+             FROM shared_cost_baselines b
+             JOIN Auxiliary_Materials a ON a.aux_id = b.aux_id
+             WHERE b.aux_id = :aux_id
                AND b.status = :active
                AND (b.valid_from IS NULL OR b.valid_from <= :today_from)
                AND (b.valid_to IS NULL OR b.valid_to >= :today_to)
              LIMIT 1'
         );
         $stmt->execute([
-            'project_id' => $projectId,
             'aux_id' => $auxId,
             'active' => 'active',
             'today_from' => $today,
@@ -127,11 +124,8 @@ final class PriceResolver
         ]);
         $baseline = $stmt->fetch();
         if ($baseline !== false) {
-            if (
-                $baseline['project_unit'] !== $baseline['shared_unit']
-                || $baseline['pricing_unit'] !== $baseline['project_unit']
-            ) {
-                return $this->missing('共享基准价计价单位与项目辅材单位不一致');
+            if ($baseline['pricing_unit'] !== $baseline['resource_unit']) {
+                return $this->missing('共享基准价计价单位与辅材目录单位不一致');
             }
             return $this->baselineResult((int) $baseline['baseline_id'], $baseline, '辅材共享基准价');
         }

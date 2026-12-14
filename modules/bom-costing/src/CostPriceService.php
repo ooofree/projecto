@@ -7,7 +7,7 @@ use PDO;
 use ProjectO\HttpException;
 
 /**
- * 项目成本价服务（设计 ⑥ project_cost_prices，DR-2 后 aux_id / catalog_id 两类型化 FK）。
+ * 项目成本价服务（设计 ⑥ project_cost_prices，辅材和目录项直接关联全局身份）。
  *
  * 职责边界：
  * - 项目隔离：复合项目 FK ＋ 服务端 project_id 校验双重强制。
@@ -31,7 +31,7 @@ final class CostPriceService
                     a.aux_name, a.unit AS aux_unit,
                     c.name AS catalog_name, c.unit AS catalog_unit, c.catalog_type
              FROM project_cost_prices p
-             LEFT JOIN Auxiliary_Materials a ON a.aux_id = p.aux_id AND a.project_id = p.project_id
+             LEFT JOIN Auxiliary_Materials a ON a.aux_id = p.aux_id
              LEFT JOIN resource_catalog c ON c.catalog_id = p.catalog_id
              WHERE p.project_id = :project_id
              ORDER BY COALESCE(c.catalog_type, 'auxiliary'),
@@ -78,7 +78,7 @@ final class CostPriceService
         }
 
         if ($auxId !== null) {
-            $this->requireProjectAuxiliary($projectId, $auxId);
+            $this->requireAuxiliary($auxId);
         } else {
             $this->requireCatalog((int) $catalogId);
         }
@@ -192,12 +192,12 @@ final class CostPriceService
         }
     }
 
-    private function requireProjectAuxiliary(int $projectId, int $auxId): void
+    private function requireAuxiliary(int $auxId): void
     {
-        $stmt = $this->db->prepare('SELECT 1 FROM Auxiliary_Materials WHERE project_id = :project_id AND aux_id = :id');
-        $stmt->execute(['project_id' => $projectId, 'id' => $auxId]);
+        $stmt = $this->db->prepare('SELECT 1 FROM Auxiliary_Materials WHERE aux_id = :id');
+        $stmt->execute(['id' => $auxId]);
         if ($stmt->fetchColumn() === false) {
-            throw new HttpException('辅材不存在或不属于当前项目。', 404);
+            throw new HttpException('共享辅材不存在。', 404);
         }
     }
 

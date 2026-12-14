@@ -11,10 +11,7 @@ foreach ([
     ['supplierMaterials', 'supplier-materials', '供应商材料'],
     ['quotations', 'quotations', '报价'],
     ['tenders', 'tender-list', '招标清单'],
-    ['costSummary', 'material-cost-summary', '材料成本汇总'],
     ['samples', 'samples', '样品跟踪'],
-    ['estimates', 'estimates', '测算明细'],
-    ['demandSummary', 'demand-summary', '子材料汇总'],
 ] as [$key, $page, $label]) {
     if (!empty($nav[$key])) {
         $navItems[] = ['page' => $page, 'label' => $label];

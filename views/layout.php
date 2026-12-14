@@ -64,7 +64,8 @@ $projectStatusLabels = [
     'on-hold' => '已暂停',
 ];
 /*
- * Information architecture (user directive 2026-11-23): seven business areas
+ * Information architecture: nine business areas, with actual costs separate
+ * from BOM estimating and cost pricing.
  * in a fixed order. The map owns the order and the Chinese label; plugins still
  * declare which entries exist and whether the viewer may see them. Items carry
  * an optional 'order' so a group can interleave contributions from different
@@ -75,6 +76,8 @@ $sidebarGroups = [
     'materials' => '材料管理',
     'supply' => '供应链管理',
     'bom' => 'BOM 与成本管理',
+    'estimates' => '材料测算与汇总',
+    'actuals' => '实际成本',
     'collab' => '工程协同',
     'construction' => '施工管理',
     'settings' => '基础设置',

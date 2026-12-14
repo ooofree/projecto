@@ -4,6 +4,7 @@
 > 日期：2026-12-13。
 > 适用范围：`modules/material-management/`（材料目录、样品登记、覆盖率）、`modules/bom-costing/`（BOM 组价）。
 > 原则：角色由 BOM 组成边**结构派生**，不做手选类型字段；最小化改造，不跨库，可回退。
+> 后续决策说明（DR-4，2026-12-14）：本文当时记录的“辅材显式映射”已被用户确认的全局目录方案取代。当前唯一辅材身份为材料管理 `Auxiliary_Materials.aux_id`，BOM、项目成本价和实际费用直接引用；迁移 `202612140002` 已在测试库 `project_o_test` 和生产库 `project_o`（MySQL 8.0.46）验证并登记。
 
 ## 0. 结论摘要
 
@@ -100,7 +101,7 @@ child_count = 0 且 parent_count = 0 → 工序型
 | `bom_costings` | 一父材料一份组价头，`UNIQUE(project_id, parent_material_id)` |
 | `bom_costing_resources` | 资源行，`resource_type` ∈ `auxiliary / processing / mechanical / labor / parent_self` |
 | `cost_line_results` | 组价结果行 |
-| `project_cost_prices` | 项目资源覆盖价；共享基准价由 `shared_cost_baselines` 每项一条当前记录、更新留审计；辅材经 `project_auxiliary_mappings` 显式映射；SQLite 测试已通过，MySQL 迁移尚未实测 |
+| `project_cost_prices` | 项目资源覆盖价；共享基准价由 `shared_cost_baselines` 每项一条当前记录、更新留审计；辅材直接引用全局 `Auxiliary_Materials.aux_id`（DR-4）；迁移已在测试库和生产库（MySQL 8.0.46）验证并登记 |
 
 ### 4.2 组价候选放开（已落地）
 

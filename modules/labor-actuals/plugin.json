@@ -1,0 +1,38 @@
+{
+    "id": "labor.actuals",
+    "name": "每日劳务实耗",
+    "version": "0.1.0",
+    "class": "ProjectO\\Modules\\LaborActuals\\LaborActualsPlugin",
+    "enabled": true,
+    "requires": [
+        "platform.core",
+        "project.foundation",
+        "labor.crew",
+        "bom.costing"
+    ],
+    "uses": [
+        "ProjectO\\Contracts\\ProjectSpaceCatalog",
+        "ProjectO\\Contracts\\LaborCrewCatalog",
+        "ProjectO\\Contracts\\LaborPriceCatalog"
+    ],
+    "routes": {
+        "GET labor-actuals": "index",
+        "POST labor.actual.save": "save",
+        "POST labor.actual.update": "update"
+    },
+    "migrations": [
+        "database/migrations"
+    ],
+    "permissions": [
+        {
+            "name": "view_labor_actuals",
+            "display_name": "查看每日劳务实耗",
+            "description": "查看当前项目每日用工人数、工价快照与施工实耗金额"
+        },
+        {
+            "name": "manage_labor_actuals",
+            "display_name": "登记和更正每日劳务实耗",
+            "description": "登记或更正当前项目每日用工实耗；更正保留前后值审计"
+        }
+    ]
+}

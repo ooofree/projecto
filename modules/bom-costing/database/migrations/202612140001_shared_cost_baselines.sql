@@ -1,9 +1,9 @@
 -- ============================================================================
 -- Shared current cost baselines and explicit project auxiliary mappings.
 --
--- Existing project_cost_prices rows remain project-scoped overrides; this migration
+-- Existing project_cost_prices rows remain project-scoped overrides, and this migration
 -- does not backfill or mutate them. Shared baselines have one row per target and
--- are updated in place. Auxiliary_Materials remains project-scoped; local records
+-- are updated in place. Auxiliary_Materials remains project-scoped, and local records
 -- must be explicitly mapped to the shared canonical catalog.
 -- ============================================================================
 

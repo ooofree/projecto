@@ -98,9 +98,14 @@
             "description": "删除未被供应商材料引用的品牌"
         },
         {
-            "name": "edit_auxiliary_materials",
-            "display_name": "编辑辅材",
-            "description": "维护当前项目辅材目录"
+            "name": "view_auxiliary_catalog",
+            "display_name": "查看共享辅材目录",
+            "description": "查看跨项目统一的辅材主目录"
+        },
+        {
+            "name": "manage_auxiliary_catalog",
+            "display_name": "维护共享辅材目录",
+            "description": "维护跨项目统一的辅材主目录"
         },
         {
             "name": "view_suppliers",

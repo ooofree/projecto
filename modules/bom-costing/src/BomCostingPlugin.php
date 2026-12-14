@@ -4,16 +4,18 @@ declare(strict_types=1);
 namespace ProjectO\Modules\BomCosting;
 
 use ProjectO\HttpException;
+use ProjectO\Contracts\LaborPriceCatalog;
 use ProjectO\Modules\MaterialManagement\MaterialCatalogService;
 use ProjectO\Plugin\PluginContext;
 use ProjectO\Plugin\PluginInterface;
 use ProjectO\Plugin\PluginResponse;
+use ProjectO\Plugin\ServicePublisher;
 use ProjectO\Plugin\SidebarNavigationProvider;
 use ProjectO\Support;
 
-final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvider
+final class BomCostingPlugin implements PluginInterface, ServicePublisher, SidebarNavigationProvider
 {
-    private const SHARED_BASELINE_MIGRATION = 'bom.costing/202612140001_shared_cost_baselines.sql';
+    private const SHARED_BASELINE_MIGRATION = 'bom.costing/202612140002_unify_auxiliary_catalog.sql';
 
     private CostingService $costings;
     private RecalcEngine $recalc;
@@ -21,8 +23,8 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
     private ResourceCatalogService $catalog;
     private CostPriceService $costPrices;
     private SharedCostBaselineService $baselines;
-    private ProjectAuxiliaryMappingService $auxiliaryMappings;
     private PriceResolver $prices;
+    private LaborPricingCatalogService $laborPricing;
 
     public function __construct(private readonly PluginContext $context)
     {
@@ -33,7 +35,16 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         $this->catalog = new ResourceCatalogService($context->db);
         $this->costPrices = new CostPriceService($context->db);
         $this->baselines = new SharedCostBaselineService($context->db);
-        $this->auxiliaryMappings = new ProjectAuxiliaryMappingService($context->db);
+        $this->laborPricing = new LaborPricingCatalogService($context->db, $this->catalog, $this->prices);
+    }
+
+    public function publishedService(string $contract): object
+    {
+        if ($contract !== LaborPriceCatalog::class) {
+            throw new HttpException('未找到对应服务契约。', 404);
+        }
+
+        return $this->laborPricing;
     }
 
     public function dispatch(string $handler, array $input): PluginResponse
@@ -60,10 +71,6 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
             'price.delete' => $this->deletePrice($input),
             'baseline.save' => $this->saveBaseline($input),
             'baseline.delete' => $this->deleteBaseline($input),
-            'shared-aux.save' => $this->saveSharedAuxiliary($input),
-            'shared-aux.delete' => $this->deleteSharedAuxiliary($input),
-            'project-aux-map.save' => $this->saveProjectAuxiliaryMapping($input),
-            'project-aux-map.delete' => $this->deleteProjectAuxiliaryMapping($input),
             'actual.record.save' => $this->saveRecord($input),
             'actual.reversal.save' => $this->saveReversal($input),
             'actual.adjustment.save' => $this->saveAdjustment($input),
@@ -141,7 +148,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
             'costing' => $costing,
             'preview' => $preview,
             'catalogOptions' => $this->catalog->groupedOptions(),
-            'auxiliaries' => $this->projectAuxiliaries($projectId),
+            'auxiliaries' => $this->auxiliaryCatalog(),
             'materials' => $this->projectMaterials($projectId),
             'compositionCandidates' => $this->compositionCandidates($projectId, $costing),
             'canEdit' => Support::hasPermission($this->context->db, 'edit_costings'),
@@ -423,10 +430,8 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
             'title' => '项目成本价',
             'currentProject' => $project,
             'prices' => $this->costPrices->list($projectId),
-            'auxiliaries' => $this->projectAuxiliaries($projectId),
+            'auxiliaries' => $this->auxiliaryCatalog(),
             'catalogOptions' => $this->catalog->groupedOptions(),
-            'auxiliaryMappings' => $this->auxiliaryMappings->list($projectId),
-            'sharedAuxiliaryCatalog' => $this->baselines->listAuxiliaryCatalog(),
             'currencies' => \ProjectO\CurrencyCatalog::options(),
             'defaultCurrency' => 'CNY',
             'canEdit' => Support::hasPermission($this->context->db, 'edit_costings'),
@@ -442,7 +447,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         return $this->context->view('cost-baselines.php', [
             'title' => '共享成本基准价',
             'baselines' => $this->baselines->list(),
-            'sharedAuxiliaryCatalog' => $this->baselines->listAuxiliaryCatalog(),
+            'auxiliaries' => $this->auxiliaryCatalog(),
             'catalogOptions' => $this->catalog->groupedOptions(),
             'currencies' => \ProjectO\CurrencyCatalog::options(),
             'defaultCurrency' => 'CNY',
@@ -487,7 +492,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
             'records' => $this->actualRecords($projectId),
             'costings' => $this->costings->listCostings($projectId),
             'materials' => $this->projectMaterials($projectId),
-            'auxiliaries' => $this->projectAuxiliaries($projectId),
+            'auxiliaries' => $this->auxiliaryCatalog(),
             'catalogOptions' => $this->catalog->groupedOptions(),
             'canEdit' => Support::hasPermission($this->context->db, 'edit_actual_costs'),
             'nav' => $this->nav(),
@@ -790,7 +795,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
             $this->context->db,
             'bom.baseline.save',
             'Shared cost baseline ' . $id . ' saved: target='
-                . (string) ($input['shared_aux_id'] ?? $input['catalog_id'] ?? '')
+                . (string) ($input['aux_id'] ?? $input['catalog_id'] ?? '')
                 . ', unit_price=' . (string) ($input['unit_price'] ?? '')
                 . ', currency=' . (string) ($input['currency_code'] ?? 'CNY')
                 . ', pricing_unit=' . (string) ($input['pricing_unit'] ?? '')
@@ -813,65 +818,6 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         Support::flash('共享成本基准价已删除。');
 
         return PluginResponse::redirect('?page=cost-baselines');
-    }
-
-    private function saveSharedAuxiliary(array $input): PluginResponse
-    {
-        Support::requirePermission($this->context->db, 'manage_cost_baselines');
-        $this->requireSharedBaselineMigration();
-        $id = $this->baselines->saveAuxiliary($input, $this->userId());
-        Support::audit(
-            $this->context->db,
-            'bom.shared_aux.save',
-            'Shared auxiliary catalog ' . $id . ' saved: name='
-                . (string) ($input['name'] ?? '') . ', unit=' . (string) ($input['unit'] ?? '') . '.'
-        );
-        Support::flash('共享辅材目录已保存。');
-
-        return PluginResponse::redirect('?page=cost-baselines');
-    }
-
-    private function deleteSharedAuxiliary(array $input): PluginResponse
-    {
-        Support::requirePermission($this->context->db, 'manage_cost_baselines');
-        $this->requireSharedBaselineMigration();
-        $id = $this->requiredId($input['shared_aux_id'] ?? null);
-        $this->baselines->deleteAuxiliary($id);
-        Support::audit($this->context->db, 'bom.shared_aux.delete', 'Shared auxiliary catalog ' . $id . ' deleted.');
-        Support::flash('共享辅材目录已删除。');
-
-        return PluginResponse::redirect('?page=cost-baselines');
-    }
-
-    private function saveProjectAuxiliaryMapping(array $input): PluginResponse
-    {
-        Support::requirePermission($this->context->db, 'edit_costings');
-        $projectId = $this->currentProjectId();
-        $this->requireSharedBaselineMigration();
-        $id = $this->auxiliaryMappings->save($projectId, $input, $this->userId());
-        Support::audit(
-            $this->context->db,
-            'bom.project_aux_mapping.save',
-            'Project auxiliary mapping ' . $id . ' saved: project=' . $projectId
-                . ', aux=' . (string) ($input['aux_id'] ?? '')
-                . ', shared_aux=' . (string) ($input['shared_aux_id'] ?? '') . '.'
-        );
-        Support::flash('辅材共享映射已保存。');
-
-        return PluginResponse::redirect('?page=cost-prices');
-    }
-
-    private function deleteProjectAuxiliaryMapping(array $input): PluginResponse
-    {
-        Support::requirePermission($this->context->db, 'edit_costings');
-        $projectId = $this->currentProjectId();
-        $this->requireSharedBaselineMigration();
-        $id = $this->requiredId($input['mapping_id'] ?? null);
-        $this->auxiliaryMappings->delete($projectId, $id);
-        Support::audit($this->context->db, 'bom.project_aux_mapping.delete', 'Project auxiliary mapping ' . $id . ' deleted.');
-        Support::flash('辅材共享映射已删除。');
-
-        return PluginResponse::redirect('?page=cost-prices');
     }
 
     private function saveRecord(array $input): PluginResponse
@@ -925,7 +871,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
             'SELECT r.*, m.material_name, a.aux_name, c.name AS catalog_name
              FROM actual_cost_records r
              LEFT JOIN Materials m ON m.material_id = r.material_id AND m.project_id = r.project_id
-             LEFT JOIN Auxiliary_Materials a ON a.aux_id = r.aux_id AND a.project_id = r.project_id
+             LEFT JOIN Auxiliary_Materials a ON a.aux_id = r.aux_id
              LEFT JOIN resource_catalog c ON c.catalog_id = r.catalog_id
              WHERE r.project_id = :project_id
              ORDER BY r.occurred_at DESC, r.record_id DESC'
@@ -948,15 +894,9 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
     }
 
     /** @return list<array<string, mixed>> */
-    private function projectAuxiliaries(int $projectId): array
+    private function auxiliaryCatalog(): array
     {
-        $stmt = $this->context->db->prepare(
-            'SELECT aux_id, aux_name, unit FROM Auxiliary_Materials
-             WHERE project_id = :project_id ORDER BY aux_name, aux_id'
-        );
-        $stmt->execute(['project_id' => $projectId]);
-
-        return $stmt->fetchAll();
+        return (new MaterialCatalogService($this->context->db))->auxiliaryData();
     }
 
     private function nav(): array
@@ -973,11 +913,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         ];
     }
 
-    /**
-     * V2.1 project sidebar: BOM & cost area (user directive 2026-11-23).
-     * 组价 → 数量汇总/测算 → 成本价 → 实际费用; the shared resource catalogue
-     * (加工/机械/人工) closes the group as its reference directory.
-     */
+    /** Keep actual project expenses separate from BOM estimating and pricing. */
     public function sidebarItems(): array
     {
         $nav = $this->nav();
@@ -985,13 +921,22 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
         foreach ([
             ['costings', 'costings', 'BOM 组价', '◧', 10],
             ['prices', 'cost-prices', '成本价', '¥', 40],
-            ['actuals', 'actual-costs', '实际费用', '￥', 50],
             ['catalog', 'cost-catalog', '资源目录', '⚙', 60],
             ['baselines', 'cost-baselines', '共享基准价', '◇', 70],
         ] as [$key, $page, $label, $icon, $order]) {
             if (!empty($nav[$key])) {
                 $items[] = ['group' => 'bom', 'page' => $page, 'label' => $label, 'icon' => $icon, 'order' => $order];
             }
+        }
+
+        if (!empty($nav['actuals'])) {
+            $items[] = [
+                'group' => 'actuals',
+                'page' => 'actual-costs',
+                'label' => '实际费用',
+                'icon' => '￥',
+                'order' => 10,
+            ];
         }
 
         return $items;
@@ -1038,7 +983,7 @@ final class BomCostingPlugin implements PluginInterface, SidebarNavigationProvid
     private function sharedBaselineMigrationRequired(): HttpException
     {
         return new HttpException(
-            '共享基准价数据库升级尚未应用，相关页面和组价操作暂不可用。请先在专用测试库验证迁移，再按部署流程应用待处理升级；可使用项目 CLI 升级入口 php bin/install.php。生产库请勿直接手工执行 SQL。',
+            '辅材目录与共享基准价数据库升级尚未应用，相关页面和组价操作暂不可用。请先在专用测试库验证迁移，再按部署流程应用待处理升级；可使用项目 CLI 升级入口 php bin/install.php。生产库请勿直接手工执行 SQL。',
             503
         );
     }

@@ -1,11 +1,12 @@
 # Project O BOM 与成本 V3.0：精简设计（恰到好处版）【已确认完成稿】
 
-> **定稿状态（2026-11-20）**：用户指令"按推荐"——§4 五项核心决策全部按推荐默认确认（税单层/加成单层/损耗进数量/目录共享/同日取 id 最大）。本稿由"设计提案"转为**已确认完成稿**，是 BOM 与成本新设计的现行定稿。共享基准价功能及迁移已在代码库实现并通过 SQLite 测试；MySQL 专用测试库迁移尚未实测（不在生产库执行）；具体税率数值、抵扣规则、舍入路径仍待业务/评审。
+> **定稿状态（2026-11-20）**：用户指令"按推荐"——§4 五项核心决策全部按推荐默认确认（税单层/加成单层/损耗进数量/目录共享/同日取 id 最大）。本稿由"设计提案"转为**已确认完成稿**，是 BOM 与成本新设计的现行定稿。共享基准价与全局辅材目录已实现并通过定向测试；相关迁移已在测试库 `project_o_test` 和生产库 `project_o`（MySQL 8.0.46）验证并登记；具体税率数值、抵扣规则、舍入路径仍待业务/评审。
 > **决策记录 DR-1（2026-11-20，用户直接批准）**："单一组成、组价实时引用、删副本表"——**删除 bom_costing_components 副本表**，组价组件**实时引用 Material_Compositions**（唯一组成定义）；废除"复制组成/人工同步组成/来源追溯字段"整套机制；组成变化与价格变化同属输入驱动自动重算。新建表 **11→10**。本记录直接修订下文相关条目，不出新版本号。
 > **决策记录 DR-2（2026-11-20，用户直接批准）**：①加工/机械/人工三张目录**合成一张 resource_catalog**（catalog_type 区分；单一真实表非多态，共享归属不变）；②资源行**去 unit/name 快照，实时读目录**（与 DR-1 组件口径对齐，一切目录信息单一来源）。新建表 **10→8**。资源行/成本价/实际费用的类型化引用列由 4–5 个减为 2–3 个（catalog_id 统一指向 resource_catalog）。
-> **决策记录 DR-3（2026-12-14，用户确认）**：辅材、人工、机械、加工均使用跨项目共享基准价，并允许项目按需维护覆盖价；当前项目有效覆盖价优先，其次取共享基准价，两者均无有效记录则标缺价。材料供应商报价规则不变。此决策修订 DR-2 中“项目成本价隔离”的价格范围，不改变 `resource_catalog` 的共享定义。`Auxiliary_Materials` 仍按项目隔离，须显式关联共享辅材主目录，禁止按名称或单位猜测匹配；未关联辅材不使用共享基准价。每个共享资源只维护一条当前基准价，更新原记录并留审计，不建价格版本链。实现的全局权限为 `manage_cost_baselines`；数据表与结果来源引用见迁移 `202612140001_shared_cost_baselines.sql`。单位须一致，暂不支持换算；迁移尚未在 MySQL 测试库或生产库执行。
+> **决策记录 DR-3（2026-12-14，用户确认）**：辅材、人工、机械、加工均使用跨项目共享基准价，并允许项目按需维护覆盖价；当前项目有效覆盖价优先，其次取共享基准价，两者均无有效记录则标缺价。材料供应商报价规则不变。此决策修订 DR-2 中“项目成本价隔离”的价格范围。每个共享资源只维护一条当前基准价，更新原记录并留审计，不建价格版本链；实现的全局权限为 `manage_cost_baselines`。
+> **决策记录 DR-4（2026-12-14，用户确认）**：辅材目录以材料管理现有 `Auxiliary_Materials` 为唯一全局目录；BOM、项目成本价和实际费用直接引用同一 `aux_id`，不保留项目辅材副本、共享辅材副本或映射关系，不按名称/单位匹配。项目成本覆盖价及实际费用仍按项目隔离；辅材单位必须与计价单位一致，不支持换算。目录读写使用独立全局权限 `view_auxiliary_catalog` / `manage_auxiliary_catalog`，不自动继承旧项目级编辑权限。迁移 `202612140002_unify_auxiliary_catalog.sql` 已在 `project_o_test` 与生产库 `project_o`（MySQL 8.0.46）验证并登记；生产库当前仅 `administrator` 获目录查看/维护权限。迁移要求旧项目级目录及映射表为空，拒绝静默丢弃数据；迁移前已完成生产备份。
 > 日期：2026-11-19 成稿，2026-11-20 定稿。任务性质：只读设计精简。依据：用户指令"**设计要恰到好处，尽量要高效率**"＋已确认业务背景（全新国内项目、CNY、不迁移旧数据、新库已有真实数据）。基准：22 号 V2.2.4＋23 号终审；本稿是它们的**瘦身替代**，不是新增层。
-> 本文是设计基准，不代表迁移已部署。实现代码与自动化 SQLite 测试已提交到工作区；迁移仍需在专用 MySQL 测试库验证。标注：【设计基准】【已确认】【待业务确认】【待部署验证】。
+> 本文是设计基准，不代表生产库已部署。实现代码、定向测试及 `project_o_test` 的迁移验证已完成；生产库迁移仍需单独授权与备份。标注：【设计基准】【已确认】【待业务确认】【待部署验证】。
 > 新库实况（本轮只读核实）：2 个项目（火山引擎展厅/Coding办公室装修）、73 材料、**1 条报价（CNY）**、0 组成、0 辅材、0 招标、43 行测算、15 样品；单位干净（m²/个/套/m），无外币、无复合包装单位。
 
 ## 0. 精简原则
@@ -42,7 +43,7 @@
 **② 组件＝实时引用 Material_Compositions（DR-1，不建表）**：组价组件不落副本表，按头表 parent_material_id＋project_id **实时读取 Material_Compositions 当前边**（child_material_id/quantity）。原始系数即 Material_Compositions.quantity decimal(10,2)（契约不动）；含损耗的计算数量在计算时得出、存入 cost_line_results.quantity。组成增删改→事件触发组价自动重算（与价格同机制，输入驱动不退草稿）；历史组成靠审计前后值重建，不靠冻结副本。样品管理与组价共用这唯一组成来源。
 - **组成边删除的连带处理**：边被删→对应 cost_line_results 结果行在重算时移除（当前态明细随组成）；Material_Compositions 删除保护（既有契约：被引用材料拒硬删）不变。结果行引用 composition_id 的 FK 处置见④。
 
-**③ bom_costing_resources（资源行，DR-2 后）**：resource_line_id PK；costing_id/project_id；resource_type enum('auxiliary','processing','mechanical','labor','parent_self')；**三个类型化可空 FK：aux_id（复合项目 FK→Auxiliary_Materials）/catalog_id（FK→resource_catalog）/material_id（复合项目 FK→Materials，parent_self 用）**＋CHECK 恰一＋类型匹配（processing/mechanical/labor 均走 catalog_id，且 resource_type 必须＝目标行 catalog_type，跨行校验事务内做）；resource_key 生成列 COALESCE(aux_id,catalog_id,material_id)；quantity；loss_rate NULL【B14 决策＝不启用】；**无 unit/name 快照（DR-2：实时读目录/材料表）**。UNIQUE(costing_id,resource_type,resource_key)；parent_self 受控写入（服务从头表取父材料 id）。
+**③ bom_costing_resources（资源行，DR-2 后）**：resource_line_id PK；costing_id/project_id；resource_type enum('auxiliary','processing','mechanical','labor','parent_self')；**三个类型化可空 FK：aux_id（FK→全局 Auxiliary_Materials）/catalog_id（FK→resource_catalog）/material_id（复合项目 FK→Materials，parent_self 用）**＋CHECK 恰一＋类型匹配（processing/mechanical/labor 均走 catalog_id，且 resource_type 必须＝目标行 catalog_type，跨行校验事务内做）；resource_key 生成列 COALESCE(aux_id,catalog_id,material_id)；quantity；loss_rate NULL【B14 决策＝不启用】；**无 unit/name 快照（DR-2：实时读目录/材料表）**。UNIQUE(costing_id,resource_type,resource_key)；parent_self 受控写入（服务从头表取父材料 id）。
 
 **④ cost_line_results（当前态明细）**：result_id PK；costing_id/project_id；**composition_id/resource_line_id 恰一**（DR-1：组件结果直接引用 Material_Compositions.composition_id，复合 FK (project_id,composition_id)——需 Material_Compositions 增 UNIQUE(project_id,composition_id)，属既有表扩展，见下）；quantity（含损耗计算数量）/unit_price/currency_code/pricing_unit；quotation_id/project_cost_price_id/manual_price＋manual_confirmed_by 恰一来源＋真实 FK；source_tax_status；mgmt_rate/profit_rate/tax_rate/trans_rate/ins_rate（实际所用值）；subtotal/mgmt_amount/profit_amount/tax_amount/comprehensive；formula_version/rounding_spec_version；calculated_at/by。UNIQUE(costing_id,composition_id)/(costing_id,resource_line_id)；unit_price>0 禁零价。
 - 删 fx_rate_id/fx_rate_value（无外币；外币出现时随汇率表一起加回）。
@@ -50,10 +51,10 @@
 
 **⑤ cost_settings（当前费率配置）**：setting_id PK；project_id；scope_type enum('project','building')；building_id NULL（复合 FK）；building_key 生成列；五费率 decimal(6,4)；created_by/at；updated_by/at。UNIQUE(project_id,building_key)；修改 UPDATE＋同事务审计。继承规则待 B17（推荐整行覆盖）。
 
-**⑥ project_cost_prices（项目覆盖成本价）**：当前已落地结构为 price_id PK；project_id；aux_id/catalog_id 两个类型化 FK＋恰一 CHECK；unit_price/currency_code/pricing_unit；valid_from/to；status；created_by/at；updated_by/at。DR-3 后其业务语义是**可选的项目覆盖价**，不是共享基准价的唯一来源。共享基准价由 `shared_cost_baselines` 按共享辅材或资源目录身份保存，每个资源仅一条当前记录，原位更新并留审计、不保留价格版本链；辅材通过 `shared_auxiliary_catalog` 和 `project_auxiliary_mappings` 显式关联。结果来源增加 `shared_cost_baseline_id`；对应 DDL 在迁移 `202612140001_shared_cost_baselines.sql`，MySQL 尚未实测。
+**⑥ project_cost_prices（项目覆盖成本价）**：当前已落地结构为 price_id PK；project_id；aux_id/catalog_id 两个类型化 FK＋恰一 CHECK；unit_price/currency_code/pricing_unit；valid_from/to；status；created_by/at；updated_by/at。DR-3 后其业务语义是**可选的项目覆盖价**，不是共享基准价的唯一来源。共享基准价由 `shared_cost_baselines` 按全局辅材或资源目录身份保存，每个资源仅一条当前记录，原位更新并留审计、不保留价格版本链；辅材由统一目录 `Auxiliary_Materials.aux_id` 直接识别。结果来源增加 `shared_cost_baseline_id`；相关迁移已在测试库和生产库登记。
 
 **⑦ resource_catalog（统一资源目录，DR-2）**：catalog_id PK；**catalog_type enum('processing','mechanical','labor') NOT NULL**；name/unit/description；created_by/at；updated_by/at。**共享归属**（B16 已确认）；目录本身不带价格。共享基准价与可选项目覆盖价分层存储，不能将共享基准价写入某个项目的成本价记录。UNIQUE(catalog_type,name)（同类型不重名，防重复录入）。目录项被资源行/成本价/实际费用引用时受保护删除（RESTRICT）。
-- 辅材条目仍用既有 Auxiliary_Materials（项目内，契约不动）；每条本地记录通过 `project_auxiliary_mappings` 显式关联指向 `shared_auxiliary_catalog` 中的一个标准项，未关联项不回退共享基准价。不合并辅材表、不按名称/单位自动匹配；项目辅材、共享辅材和基准价计价单位必须一致，暂不做单位换算。管理页面与服务已实现。
+- DR-4 后辅材目录由 `Auxiliary_Materials` 全局维护并作为唯一身份；不再创建或保留 `shared_auxiliary_catalog`、`project_auxiliary_mappings`。项目成本覆盖价仍有 `project_id`，同一辅材可在不同项目分别定价；单位不一致时报缺价/拒绝保存，不做单位换算。
 
 **⑧ actual_cost_records（实际费用，DR-2 后）**：record_id PK；project_id；building_id NULL；cost_category NOT NULL＋**三对象类型化 FK（material_id/aux_id/catalog_id）＋严格绑定 CHECK**（material↔material_id；auxiliary↔aux_id；processing/mechanical/labor↔catalog_id 且 category＝目标 catalog_type 事务校验；other↔三列全空）；cost_object_key 生成列（仅索引）；description；quantity/unit/unit_price/amount（<>0）；record_type enum('normal','reversal','adjustment')；reversal_of_record_id/adjustment_of_record_id 复合自引用 FK＋恰一 CHECK＋目标 normal 事务校验；currency_code/tax_status/occurred_at/source_type/source_ref/recorded_by。UNIQUE(project_id,record_id)。
 - 冲销/调整规则全保留（累计≤原额/币种单位归属继承/被引用后归属禁改/负向联动分摊）——这些是统计正确性底线，不是过度设计。
@@ -106,7 +107,7 @@
 ## 5. 落地路径（高效率版）
 
 1. ~~决策会：§4 五项＋确认本精简稿~~ **已完成**（2026-11-20 用户"按推荐"，本稿转已确认完成稿）。
-2. **共享基准价垂直切片已实现**：新增共享辅材目录、项目显式映射、单条共享基准价、独立全局权限及结果来源引用；相关行为测试在 SQLite 通过。下一步是在专用 MySQL 测试库审核并执行迁移，验证外键、CHECK、生成列及幂等重跑；不得直接对生产库试跑。既有未完成公式/税率业务不在本切片内。
+2. **共享基准价与全局辅材目录已在测试库和生产库验证**：迁移 `202612140001_shared_cost_baselines.sql` 与 DR-4 的 `202612140002_unify_auxiliary_catalog.sql` 均已在 `project_o_test` 和生产库 `project_o`（MySQL 8.0.46）登记。生产执行前确认旧项目辅材目录/映射为空并完成备份；迁移后复核了生产数据行数和新外键。既有未完成公式/税率业务不在本切片内。
 3. **并行数据就绪**：72 个材料报价录入（纯业务工作，不依赖开发）；辅材目录/组成关系按项目需要建。
 4. 公式组确认后填充计算；实际费用录入界面随垂直切片一起上（工地早一天能记账，对比早一天有数据）。
 - 不再出修订版本；本稿＋决策结论即为开发依据（DDL 仍需单独审批）。

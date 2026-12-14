@@ -20,6 +20,8 @@ use Throwable;
 
 final class MaterialManagementPlugin implements PluginInterface, SidebarNavigationProvider
 {
+    private const UNIFIED_AUXILIARY_MIGRATION = 'bom.costing/202612140002_unify_auxiliary_catalog.sql';
+
     private MaterialCatalogService $catalog;
     private ProjectMaterialService $projectMaterials;
     private TenderListService $tenderList;
@@ -139,12 +141,12 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
 
     private function auxiliariesIndex(): PluginResponse
     {
-        Support::requirePermission($this->context->db, 'view_materials');
-        $projectId = $this->currentProjectId();
+        Support::requirePermission($this->context->db, 'view_auxiliary_catalog');
+        $this->requireUnifiedAuxiliaryMigration();
         return $this->context->view('auxiliaries.php', [
-            'title' => '辅材管理',
-            'auxiliaries' => $this->catalog->auxiliaryData($projectId),
-            'canEdit' => Support::hasPermission($this->context->db, 'edit_auxiliary_materials'),
+            'title' => '共享辅材目录',
+            'auxiliaries' => $this->catalog->auxiliaryData(),
+            'canEdit' => Support::hasPermission($this->context->db, 'manage_auxiliary_catalog'),
             'nav' => $this->nav(),
         ]);
     }
@@ -978,19 +980,28 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
 
     private function saveAuxiliary(array $input): PluginResponse
     {
-        Support::requirePermission($this->context->db, 'view_materials');
-        Support::requirePermission($this->context->db, 'edit_auxiliary_materials');
-        $id = $this->catalog->saveAuxiliary($this->currentProjectId(), $input);
-        return $this->complete('material.auxiliary.save', '辅材已保存。', $id, '?page=auxiliary-materials');
+        Support::requirePermission($this->context->db, 'manage_auxiliary_catalog');
+        $this->requireUnifiedAuxiliaryMigration();
+        $id = $this->catalog->saveAuxiliary($input, $this->userId());
+        Support::audit(
+            $this->context->db,
+            'material.auxiliary.save',
+            'Shared auxiliary ' . $id . ' saved: name=' . (string) ($input['aux_name'] ?? '')
+                . ', unit=' . (string) ($input['unit'] ?? '') . '.'
+        );
+        Support::flash('辅材已保存。');
+        return PluginResponse::redirect('?page=auxiliary-materials');
     }
 
     private function deleteAuxiliary(array $input): PluginResponse
     {
-        Support::requirePermission($this->context->db, 'view_materials');
-        Support::requirePermission($this->context->db, 'edit_auxiliary_materials');
+        Support::requirePermission($this->context->db, 'manage_auxiliary_catalog');
+        $this->requireUnifiedAuxiliaryMigration();
         $id = $this->requiredId($input, 'aux_id');
-        $this->catalog->deleteAuxiliary($this->currentProjectId(), $id);
-        return $this->complete('material.auxiliary.delete', '辅材已删除。', $id, '?page=auxiliary-materials');
+        $this->catalog->deleteAuxiliary($id);
+        Support::audit($this->context->db, 'material.auxiliary.delete', 'Shared auxiliary ' . $id . ' deleted.');
+        Support::flash('辅材已删除。');
+        return PluginResponse::redirect('?page=auxiliary-materials');
     }
 
     private function saveSupplier(array $input): PluginResponse
@@ -1956,6 +1967,43 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         return (int) $this->context->requireCurrentProject()['project_id'];
     }
 
+    private function requireUnifiedAuxiliaryMigration(): void
+    {
+        $driver = (string) $this->context->db->getAttribute(\PDO::ATTR_DRIVER_NAME);
+        if ($driver === 'mysql') {
+            $tableExists = (int) $this->context->db->query(
+                "SELECT COUNT(*) FROM information_schema.tables
+                 WHERE table_schema = DATABASE() AND table_name = 'ProjectO_Migrations'"
+            )->fetchColumn() > 0;
+        } elseif ($driver === 'sqlite') {
+            $tableExists = $this->context->db->query(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ProjectO_Migrations'"
+            )->fetchColumn() !== false;
+        } else {
+            throw new HttpException('当前数据库驱动不支持辅材目录升级状态检查。', 503);
+        }
+
+        if (!$tableExists) {
+            throw $this->unifiedAuxiliaryMigrationRequired();
+        }
+
+        $statement = $this->context->db->prepare(
+            'SELECT 1 FROM ProjectO_Migrations WHERE migration = :migration'
+        );
+        $statement->execute(['migration' => self::UNIFIED_AUXILIARY_MIGRATION]);
+        if ($statement->fetchColumn() === false) {
+            throw $this->unifiedAuxiliaryMigrationRequired();
+        }
+    }
+
+    private function unifiedAuxiliaryMigrationRequired(): HttpException
+    {
+        return new HttpException(
+            '共享辅材目录升级尚未应用，相关页面和操作暂不可用。请先在专用测试库验证迁移，再按部署流程应用升级；生产库请勿直接手工执行 SQL。',
+            503
+        );
+    }
+
     private function requireSampleCreate(): void
     {
         Support::requirePermission($this->context->db, 'add_sample');
@@ -1973,8 +2021,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'materials' => Support::hasPermission($this->context->db, 'view_materials')
                 && Support::hasPermission($this->context->db, 'view_projects'),
             'brands' => Support::hasPermission($this->context->db, 'view_brands'),
-            'auxiliaries' => Support::hasPermission($this->context->db, 'view_materials')
-                && Support::hasPermission($this->context->db, 'view_projects'),
+            'auxiliaries' => Support::hasPermission($this->context->db, 'view_auxiliary_catalog'),
             'suppliers' => Support::hasPermission($this->context->db, 'view_suppliers'),
             'supplierMaterials' => Support::hasPermission($this->context->db, 'view_supplier_materials'),
             'quotations' => Support::hasPermission($this->context->db, 'view_material_quotations')
@@ -2008,7 +2055,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         // Business areas (user directive 2026-11-23): materials & samples stay
         // a project-material area; the supplier directory, brands and quoted
         // prices form the supply-chain area; the tender list is the legal basis
-        // of 项目管理; estimates and the sub-material rollup feed BOM & cost.
+        // of 项目管理; estimates and their rollups have a separate area.
         foreach ([
             ['materials', 'materials', '材料管理', '▤', 'materials', 10],
             ['auxiliaries', 'auxiliary-materials', '辅材目录', '◫', 'materials', 20],
@@ -2018,9 +2065,9 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             ['supplierMaterials', 'supplier-materials', '供应商材料', '▱', 'supply', 30],
             ['quotations', 'quotations', '供应商报价', '￥', 'supply', 40],
             ['tenders', 'tender-list', '招标清单', '☷', 'projects', 30],
-            ['demandSummary', 'demand-summary', '子材料数量汇总', '⇲', 'bom', 20],
-            ['costSummary', 'material-cost-summary', '材料成本汇总', '⌗', 'bom', 25],
-            ['estimates', 'estimates', '材料测算', '∑', 'bom', 30],
+            ['demandSummary', 'demand-summary', '子材料数量汇总', '⇲', 'estimates', 20],
+            ['costSummary', 'material-cost-summary', '材料成本汇总', '⌗', 'estimates', 25],
+            ['estimates', 'estimates', '材料测算', '∑', 'estimates', 30],
         ] as [$key, $page, $label, $icon, $group, $order]) {
             if (!empty($nav[$key])) {
                 $items[] = ['group' => $group, 'page' => $page, 'label' => $label, 'icon' => $icon, 'order' => $order];

@@ -6,12 +6,11 @@ foreach ([
     ['prices', 'cost-prices', '成本价'],
     ['catalog', 'cost-catalog', '资源目录'],
     ['baselines', 'cost-baselines', '共享基准价'],
-    ['actuals', 'actual-costs', '实际费用'],
 ] as [$key, $page, $label]) {
     if (!empty($nav[$key])) {
         $navItems[] = ['page' => $page, 'label' => $label];
     }
 }
 $navCurrent = (string) ($_GET['page'] ?? '');
-$navLabel = 'BOM 组价与成本导航';
+$navLabel = 'BOM 组价与成本估算导航';
 require dirname(__DIR__, 3) . '/views/partials/module_nav.php';

@@ -802,12 +802,14 @@ crewCheck($registryPublic instanceof PluginResponse, 'Registry must resolve the 
 
 // Disabled plugin: routes disappear AND the published files are withdrawn,
 // because static files would otherwise stay reachable without PHP.
+$registry->setEnabled('labor.actuals', false);
 $registry->setEnabled('labor.crew', false);
 $disabledRegistry = new PluginRegistry($db, dirname(__DIR__) . '/modules');
 crewCheck(!$disabledRegistry->isPublicRoute('GET', 'labor-crew-share'), 'A disabled plugin must expose no public route.');
 crewCheck($disabledRegistry->dispatch('GET', 'labor-crew-share', ['token' => $rotatedToken]) === null, 'A disabled plugin must not serve the public page.');
 crewCheck(!is_file(crewShareFilePath($rotatedToken)), 'Disabling the plugin must withdraw published static files.');
 $registry->setEnabled('labor.crew', true);
+$registry->setEnabled('labor.actuals', true);
 crewCheck(is_file(crewShareFilePath($rotatedToken)), 'Re-enabling the plugin must republish active shares.');
 
 // ---------------------------------------------------------------------------

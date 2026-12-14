@@ -442,7 +442,7 @@ final class CostingService
                     c.name AS catalog_name, c.unit AS catalog_unit, c.catalog_type,
                     m.material_code, m.material_name, m.unit AS material_unit
              FROM bom_costing_resources r
-             LEFT JOIN Auxiliary_Materials a ON a.aux_id = r.aux_id AND a.project_id = r.project_id
+             LEFT JOIN Auxiliary_Materials a ON a.aux_id = r.aux_id
              LEFT JOIN resource_catalog c ON c.catalog_id = r.catalog_id
              LEFT JOIN Materials m ON m.material_id = r.material_id AND m.project_id = r.project_id
              WHERE r.project_id = :project_id AND r.costing_id = :costing_id
@@ -484,7 +484,7 @@ final class CostingService
              LEFT JOIN Material_Compositions comp ON comp.composition_id = r.composition_id AND comp.project_id = r.project_id
              LEFT JOIN Materials cm ON cm.material_id = comp.child_material_id AND cm.project_id = comp.project_id
              LEFT JOIN bom_costing_resources res ON res.resource_line_id = r.resource_line_id AND res.project_id = r.project_id
-             LEFT JOIN Auxiliary_Materials a ON a.aux_id = res.aux_id AND a.project_id = res.project_id
+             LEFT JOIN Auxiliary_Materials a ON a.aux_id = res.aux_id
              LEFT JOIN resource_catalog c ON c.catalog_id = res.catalog_id
              LEFT JOIN Materials m ON m.material_id = res.material_id AND m.project_id = res.project_id
              WHERE r.project_id = :project_id AND r.costing_id = :costing_id
@@ -566,7 +566,7 @@ final class CostingService
             if ($auxId === null || $catalogId !== null || $materialId !== null) {
                 throw new HttpException('辅材行必须且只能选择一个辅材目录项。', 422);
             }
-            $this->requireProjectAuxiliary($projectId, $auxId);
+            $this->requireAuxiliary($auxId);
             return;
         }
 
@@ -654,12 +654,12 @@ final class CostingService
         $stmt->fetchColumn();
     }
 
-    private function requireProjectAuxiliary(int $projectId, int $auxId): void
+    private function requireAuxiliary(int $auxId): void
     {
-        $stmt = $this->db->prepare('SELECT 1 FROM Auxiliary_Materials WHERE project_id = :project_id AND aux_id = :id');
-        $stmt->execute(['project_id' => $projectId, 'id' => $auxId]);
+        $stmt = $this->db->prepare('SELECT 1 FROM Auxiliary_Materials WHERE aux_id = :id');
+        $stmt->execute(['id' => $auxId]);
         if ($stmt->fetchColumn() === false) {
-            throw new HttpException('辅材不存在或不属于当前项目。', 404);
+            throw new HttpException('共享辅材不存在。', 404);
         }
     }
 

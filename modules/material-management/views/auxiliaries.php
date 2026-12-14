@@ -1,7 +1,7 @@
 <?php ob_start(); require __DIR__ . '/_nav.php'; ?>
-<section class="page-heading"><div><p class="eyebrow">项目材料主数据</p><h1>辅材</h1><p class="muted">本项目辅材目录；BOM、用量换算和成本计算不在本范围。</p></div></section>
+<section class="page-heading"><div><p class="eyebrow">全局共享主数据</p><h1>共享辅材目录</h1><p class="muted">全项目共用同一辅材条目；名称和单位在此统一维护，项目成本价仍在各项目单独维护。</p></div></section>
 <section class="panel">
-    <div class="panel-heading"><h2>辅材目录</h2><span class="muted"><?= count($auxiliaries) ?> 项</span></div>
+    <div class="panel-heading"><h2>共享辅材</h2><span class="muted"><?= count($auxiliaries) ?> 项</span></div>
     <?php if ($canEdit): ?>
         <details class="entry-disclosure">
             <summary>新增辅材</summary>

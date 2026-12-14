@@ -4,78 +4,16 @@ require __DIR__ . '/_nav.php';
 
 $statusLabels = ['active' => '生效', 'paused' => '暂停'];
 $catalogTypeLabels = ['processing' => '加工', 'mechanical' => '机械', 'labor' => '人工'];
-$auxBaselines = array_values(array_filter($baselines, static fn (array $row): bool => $row['shared_aux_id'] !== null));
+$auxBaselines = array_values(array_filter($baselines, static fn (array $row): bool => $row['aux_id'] !== null));
 $catalogBaselines = array_values(array_filter($baselines, static fn (array $row): bool => $row['catalog_id'] !== null));
 ?>
 <section class="page-heading">
     <div>
         <p class="eyebrow">全局共享数据</p>
         <h1>共享成本基准价</h1>
-        <p class="muted">辅材、加工、机械、人工只保留一条当前基准价；项目覆盖价仍在项目成本价页维护并优先取用。</p>
+        <p class="muted">辅材、加工、机械、人工只保留一条当前基准价；辅材直接引用材料管理中的共享目录，项目覆盖价仍在项目成本价页维护并优先取用。</p>
     </div>
 </section>
-
-<section class="panel">
-    <div class="panel-heading"><h2>共享辅材目录（<?= count($sharedAuxiliaryCatalog) ?>）</h2></div>
-    <?php if ($sharedAuxiliaryCatalog === []): ?>
-        <p class="empty-state">暂无共享辅材目录。</p>
-    <?php else: ?>
-        <div class="table-wrap">
-            <table>
-                <thead><tr><th>名称</th><th>单位</th><th>说明</th><th></th></tr></thead>
-                <tbody>
-                <?php foreach ($sharedAuxiliaryCatalog as $item): ?>
-                    <tr>
-                        <td><strong><?= $escape($item['name']) ?></strong></td>
-                        <td><?= $escape($item['unit']) ?></td>
-                        <td><?= $escape($item['description'] ?? '—') ?></td>
-                        <td>
-                            <div class="row-actions">
-                                <button class="button button-secondary" type="button" data-dialog-open="shared-aux-edit-<?= (int) $item['shared_aux_id'] ?>">编辑</button>
-                                <form method="post" class="inline-form">
-                                    <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
-                                    <input type="hidden" name="action" value="cost.shared-aux.delete">
-                                    <input type="hidden" name="shared_aux_id" value="<?= (int) $item['shared_aux_id'] ?>">
-                                    <button class="button button-quiet" type="submit">删除</button>
-                                </form>
-                            </div>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
-    <?php endif; ?>
-    <details class="entry-disclosure">
-        <summary>新增共享辅材</summary>
-        <form method="post" class="form-grid">
-            <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
-            <input type="hidden" name="action" value="cost.shared-aux.save">
-            <label>名称<input name="name" maxlength="255" required></label>
-            <label>单位<input name="unit" maxlength="50" required></label>
-            <label class="field-wide">说明<textarea name="description" rows="2"></textarea></label>
-            <div class="field-wide"><button class="button button-primary" type="submit">保存共享辅材</button></div>
-        </form>
-    </details>
-</section>
-
-<?php foreach ($sharedAuxiliaryCatalog as $item): ?>
-    <dialog class="edit-dialog" id="shared-aux-edit-<?= (int) $item['shared_aux_id'] ?>" aria-labelledby="shared-aux-edit-title-<?= (int) $item['shared_aux_id'] ?>">
-        <div class="dialog-heading">
-            <div><p class="eyebrow">共享辅材目录</p><h2 id="shared-aux-edit-title-<?= (int) $item['shared_aux_id'] ?>">编辑共享辅材</h2></div>
-            <button class="button button-quiet" type="button" data-dialog-close aria-label="关闭">关闭</button>
-        </div>
-        <form method="post" class="form-grid">
-            <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
-            <input type="hidden" name="action" value="cost.shared-aux.save">
-            <input type="hidden" name="shared_aux_id" value="<?= (int) $item['shared_aux_id'] ?>">
-            <label>名称<input name="name" maxlength="255" value="<?= $escape($item['name']) ?>" required></label>
-            <label>单位<input name="unit" maxlength="50" value="<?= $escape($item['unit']) ?>" required></label>
-            <label class="field-wide">说明<textarea name="description" rows="2"><?= $escape($item['description'] ?? '') ?></textarea></label>
-            <div class="field-wide dialog-actions"><button class="button button-primary" type="submit">保存更改</button></div>
-        </form>
-    </dialog>
-<?php endforeach; ?>
 
 <section class="panel">
     <div class="panel-heading"><h2>辅材基准价（<?= count($auxBaselines) ?>）</h2></div>
@@ -86,8 +24,8 @@ $catalogBaselines = array_values(array_filter($baselines, static fn (array $row)
                 <tbody>
                 <?php foreach ($auxBaselines as $baseline): ?>
                     <tr>
-                        <td><strong><?= $escape($baseline['shared_aux_name']) ?></strong></td>
-                        <td><?= $escape($baseline['shared_aux_unit']) ?></td>
+                        <td><strong><?= $escape($baseline['aux_name']) ?></strong></td>
+                        <td><?= $escape($baseline['aux_unit']) ?></td>
                         <td><?= $escape((string) $baseline['unit_price']) ?></td>
                         <td><?= $escape($baseline['pricing_unit']) ?></td>
                         <td><?= $escape($baseline['currency_code']) ?></td>
@@ -113,10 +51,10 @@ $catalogBaselines = array_values(array_filter($baselines, static fn (array $row)
         <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
         <input type="hidden" name="action" value="cost.baseline.save">
         <label>共享辅材
-            <select name="shared_aux_id" required>
-                <option value="">请选择共享辅材</option>
-                <?php foreach ($sharedAuxiliaryCatalog as $item): ?>
-                    <option value="<?= (int) $item['shared_aux_id'] ?>"><?= $escape($item['name'] . ' (' . $item['unit'] . ')') ?></option>
+            <select name="aux_id" required>
+                <option value="">请选择辅材</option>
+                <?php foreach ($auxiliaries as $item): ?>
+                    <option value="<?= (int) $item['aux_id'] ?>"><?= $escape($item['aux_name'] . ' (' . $item['unit'] . ')') ?></option>
                 <?php endforeach; ?>
             </select>
         </label>

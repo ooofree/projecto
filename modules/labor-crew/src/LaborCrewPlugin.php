@@ -4,10 +4,12 @@ declare(strict_types=1);
 namespace ProjectO\Modules\LaborCrew;
 
 use ProjectO\Export\XlsxWorkbook;
+use ProjectO\Contracts\LaborCrewCatalog;
 use ProjectO\HttpException;
 use ProjectO\Plugin\PluginContext;
 use ProjectO\Plugin\PluginInterface;
 use ProjectO\Plugin\PluginResponse;
+use ProjectO\Plugin\ServicePublisher;
 use ProjectO\Plugin\SidebarNavigationProvider;
 use ProjectO\Security\FieldCipher;
 use ProjectO\Support;
@@ -21,9 +23,10 @@ use ProjectO\Support;
  * resolved from the server-side session — a client-submitted project id is never
  * trusted.
  */
-final class LaborCrewPlugin implements PluginInterface, SidebarNavigationProvider
+final class LaborCrewPlugin implements PluginInterface, ServicePublisher, SidebarNavigationProvider
 {
     private CrewDirectoryService $directory;
+    private LaborCrewCatalogService $crewCatalog;
     private CrewShareService $shares;
     private CrewSharePage $sharePages;
     private bool $encryptionReady;
@@ -33,8 +36,18 @@ final class LaborCrewPlugin implements PluginInterface, SidebarNavigationProvide
         $cipher = FieldCipher::fromEnvironment();
         $this->encryptionReady = $cipher !== null;
         $this->directory = new CrewDirectoryService($context->db, $cipher);
+        $this->crewCatalog = new LaborCrewCatalogService($context->db);
         $this->shares = new CrewShareService($context->db);
         $this->sharePages = new CrewSharePage($context->db, $this->directory, $this->shares);
+    }
+
+    public function publishedService(string $contract): object
+    {
+        if ($contract !== LaborCrewCatalog::class) {
+            throw new HttpException('未找到对应服务契约。', 404);
+        }
+
+        return $this->crewCatalog;
     }
 
     public function dispatch(string $handler, array $input): PluginResponse

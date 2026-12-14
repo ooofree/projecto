@@ -32,12 +32,7 @@ final class MaterialCatalogService
             'brands' => $this->db->query(
                 'SELECT brand_id, brand_name, external_link FROM Brands ORDER BY brand_name, brand_id'
             )->fetchAll(),
-            'auxiliaries' => $this->projectQuery(
-                'SELECT aux_id, aux_name, unit, description
-                 FROM Auxiliary_Materials WHERE project_id = :project_id
-                 ORDER BY aux_name, aux_id',
-                $projectId
-            ),
+            'auxiliaries' => $this->auxiliaryData(),
         ];
     }
 
@@ -142,14 +137,13 @@ final class MaterialCatalogService
         )->fetchAll();
     }
 
-    public function auxiliaryData(int $projectId): array
+    public function auxiliaryData(): array
     {
-        return $this->projectQuery(
+        return $this->db->query(
             'SELECT aux_id, aux_name, unit, description
-             FROM Auxiliary_Materials WHERE project_id = :project_id
-             ORDER BY aux_name, aux_id',
-            $projectId
-        );
+             FROM Auxiliary_Materials
+             ORDER BY aux_name, aux_id'
+        )->fetchAll();
     }
 
     public function supplierData(): array
@@ -1291,54 +1285,103 @@ final class MaterialCatalogService
         }
     }
 
-    public function saveAuxiliary(int $projectId, array $data): int
+    public function saveAuxiliary(array $data, int $userId): int
     {
         $id = $this->optionalId($data['aux_id'] ?? null);
         $name = $this->requiredText($data, 'aux_name', 255, '辅材名称');
         $unit = $this->requiredText($data, 'unit', 50, '计量单位');
         $description = $this->optionalText($data, 'description', 20000, '说明');
         if ($id === null) {
+            $this->requireUniqueAuxiliaryName($name, null);
             $stmt = $this->db->prepare(
-                'INSERT INTO Auxiliary_Materials (project_id, aux_name, unit, description)
-                 VALUES (:project_id, :name, :unit, :description)'
+                'INSERT INTO Auxiliary_Materials (aux_name, unit, description, created_by, updated_by)
+                 VALUES (:name, :unit, :description, :user_id, :user_id)'
             );
+            try {
+                $stmt->execute([
+                    'name' => $name,
+                    'unit' => $unit,
+                    'description' => $description,
+                    'user_id' => $userId,
+                ]);
+            } catch (\PDOException $exception) {
+                $this->throwIfDuplicateAuxiliaryName($exception);
+                throw $exception;
+            }
+            return (int) $this->db->lastInsertId();
+        }
+        $exists = $this->db->prepare('SELECT 1 FROM Auxiliary_Materials WHERE aux_id = :id');
+        $exists->execute(['id' => $id]);
+        if ($exists->fetchColumn() === false) {
+            throw new HttpException('共享辅材不存在。', 404);
+        }
+        $this->requireUniqueAuxiliaryName($name, $id);
+        $stmt = $this->db->prepare(
+            'UPDATE Auxiliary_Materials
+             SET aux_name = :name, unit = :unit, description = :description, updated_by = :user_id
+             WHERE aux_id = :id'
+        );
+        try {
             $stmt->execute([
-                'project_id' => $projectId,
                 'name' => $name,
                 'unit' => $unit,
                 'description' => $description,
+                'user_id' => $userId,
+                'id' => $id,
             ]);
-            return (int) $this->db->lastInsertId();
+        } catch (\PDOException $exception) {
+            $this->throwIfDuplicateAuxiliaryName($exception);
+            throw $exception;
         }
-        $exists = $this->db->prepare(
-            'SELECT 1 FROM Auxiliary_Materials WHERE aux_id = :id AND project_id = :project_id'
-        );
-        $exists->execute(['id' => $id, 'project_id' => $projectId]);
-        if ($exists->fetchColumn() === false) {
-            throw new HttpException('辅材不存在或不属于当前项目。', 404);
-        }
-        $stmt = $this->db->prepare(
-            'UPDATE Auxiliary_Materials SET aux_name = :name, unit = :unit, description = :description
-             WHERE aux_id = :id AND project_id = :project_id'
-        );
-        $stmt->execute([
-            'name' => $name,
-            'unit' => $unit,
-            'description' => $description,
-            'id' => $id,
-            'project_id' => $projectId,
-        ]);
         return $id;
     }
 
-    public function deleteAuxiliary(int $projectId, int $auxId): void
+    private function requireUniqueAuxiliaryName(string $name, ?int $excludeId): void
     {
-        $stmt = $this->db->prepare(
-            'DELETE FROM Auxiliary_Materials WHERE aux_id = :id AND project_id = :project_id'
-        );
-        $stmt->execute(['id' => $auxId, 'project_id' => $projectId]);
+        $sql = 'SELECT aux_id FROM Auxiliary_Materials WHERE aux_name = :name';
+        $params = ['name' => $name];
+        if ($excludeId !== null) {
+            $sql .= ' AND aux_id <> :exclude_id';
+            $params['exclude_id'] = $excludeId;
+        }
+        $stmt = $this->db->prepare($sql . ' LIMIT 1');
+        $stmt->execute($params);
+        if ($stmt->fetchColumn() !== false) {
+            throw new HttpException('该辅材名称已存在，请直接编辑已有目录条目。', 409);
+        }
+    }
+
+    private function throwIfDuplicateAuxiliaryName(\PDOException $exception): void
+    {
+        if ((string) $exception->getCode() !== '23000') {
+            return;
+        }
+        $message = $exception->getMessage();
+        $driver = $this->db->getAttribute(PDO::ATTR_DRIVER_NAME);
+        $isDuplicate = ($driver === 'mysql' && str_contains($message, 'uq_auxiliary_name'))
+            || ($driver === 'sqlite' && str_contains($message, 'UNIQUE constraint failed'));
+        if ($isDuplicate) {
+            throw new HttpException('该辅材名称已存在，请直接编辑已有目录条目。', 409);
+        }
+    }
+
+    public function deleteAuxiliary(int $auxId): void
+    {
+        $stmt = $this->db->prepare('DELETE FROM Auxiliary_Materials WHERE aux_id = :id');
+        try {
+            $stmt->execute(['id' => $auxId]);
+        } catch (\PDOException $exception) {
+            $driverMessage = strtolower((string) ($exception->errorInfo[2] ?? $exception->getMessage()));
+            if (
+                (int) ($exception->errorInfo[1] ?? 0) === 1451
+                || str_contains($driverMessage, 'foreign key constraint failed')
+            ) {
+                throw new HttpException('该共享辅材已被组价、成本价或实际费用引用，不能删除。', 422);
+            }
+            throw $exception;
+        }
         if ($stmt->rowCount() !== 1) {
-            throw new HttpException('辅材不存在或不属于当前项目。', 404);
+            throw new HttpException('共享辅材不存在。', 404);
         }
     }
 

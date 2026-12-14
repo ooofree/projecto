@@ -23,6 +23,7 @@
             "php tests/platform_administration_test.php",
             "php tests/profile_service_test.php",
             "php tests/labor_crew_test.php",
+            "php tests/labor_actuals_test.php",
             "php tests/bom_costing_test.php",
             "php tests/bom_costing_sql_placeholder_test.php",
             "php tests/bom_costing_web_smoke_test.php",
@@ -42,6 +43,7 @@
             "ProjectO\\Modules\\DocumentManagement\\": "modules/document-management/src/",
             "ProjectO\\Modules\\MaterialManagement\\": "modules/material-management/src/",
             "ProjectO\\Modules\\LaborCrew\\": "modules/labor-crew/src/",
+            "ProjectO\\Modules\\LaborActuals\\": "modules/labor-actuals/src/",
             "ProjectO\\Modules\\BomCosting\\": "modules/bom-costing/src/",
             "ProjectO\\Modules\\CloseoutManagement\\": "modules/closeout-management/src/"
         }

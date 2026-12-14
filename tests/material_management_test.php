@@ -319,8 +319,9 @@ $db->exec(
 );
 $db->exec(
     'CREATE TABLE Auxiliary_Materials (
-        aux_id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER,
-        aux_name TEXT NOT NULL, unit TEXT NOT NULL, description TEXT
+        aux_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        aux_name TEXT NOT NULL, unit TEXT NOT NULL, description TEXT,
+        created_by INTEGER, updated_by INTEGER, UNIQUE (aux_name)
     )'
 );
 $db->exec(
@@ -505,15 +506,14 @@ materialTestExpectStatus(
     422,
     'Non-HTTP external links must be rejected.'
 );
-$auxId = $catalog->saveAuxiliary(1, ['aux_name' => '填缝剂', 'unit' => 'kg']);
+$auxId = $catalog->saveAuxiliary(['aux_name' => '填缝剂', 'unit' => 'kg'], 1);
 materialTestCheck((int) $db->query('SELECT COUNT(*) FROM Auxiliary_Materials WHERE aux_id = ' . $auxId)->fetchColumn() === 1, 'Auxiliary materials must be manageable.');
-$projectTwoAuxId = $catalog->saveAuxiliary(2, ['aux_name' => '填缝剂', 'unit' => 'kg']);
-materialTestCheck(
-    count($catalog->auxiliaryData(1)) === 1
-        && count($catalog->auxiliaryData(2)) === 1
-        && $projectTwoAuxId !== $auxId,
-    'Auxiliary material catalogs must be independent by project.'
+materialTestExpectStatus(
+    static fn () => $catalog->saveAuxiliary(['aux_name' => '填缝剂', 'unit' => 'kg'], 2),
+    409,
+    'Duplicate auxiliary names must reuse the global catalog entry.'
 );
+materialTestCheck(count($catalog->auxiliaryData()) === 1, 'A global auxiliary must have one catalog identity.');
 
 $otherProjectCategoryId = $catalog->saveCategory(2, ['category_name' => '装修材料']);
 $otherProjectMaterialId = $catalog->saveMaterial(2, [
