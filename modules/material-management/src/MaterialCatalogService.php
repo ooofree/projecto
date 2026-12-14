@@ -1295,14 +1295,15 @@ final class MaterialCatalogService
             $this->requireUniqueAuxiliaryName($name, null);
             $stmt = $this->db->prepare(
                 'INSERT INTO Auxiliary_Materials (aux_name, unit, description, created_by, updated_by)
-                 VALUES (:name, :unit, :description, :user_id, :user_id)'
+                 VALUES (:name, :unit, :description, :created_by, :updated_by)'
             );
             try {
                 $stmt->execute([
                     'name' => $name,
                     'unit' => $unit,
                     'description' => $description,
-                    'user_id' => $userId,
+                    'created_by' => $userId,
+                    'updated_by' => $userId,
                 ]);
             } catch (\PDOException $exception) {
                 $this->throwIfDuplicateAuxiliaryName($exception);

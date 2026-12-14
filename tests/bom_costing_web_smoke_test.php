@@ -52,6 +52,9 @@ $db->exec("INSERT INTO System_Settings (setting_key, setting_value) VALUES ('the
 
 // 注册全部插件权限并授予角色 1（含 core 的 view_projects）。
 $registry = new PluginRegistry($db, dirname(__DIR__) . '/modules');
+if (!isset($registry->migrations()['labor.actuals/202612150002_labor_actual_entry_only.sql'])) {
+    throw new RuntimeException('劳务录入迁移必须由插件清单发现并进入安装器待执行列表。');
+}
 $permIns = $db->prepare('INSERT INTO Permissions (permission_name, display_name, description, module) VALUES (:n, :d, :desc, :m)');
 $roleIns = $db->prepare('INSERT INTO Role_Permissions (role_id, permission_id) VALUES (1, :pid)');
 $granted = [];
@@ -122,10 +125,24 @@ $costPricesHtml = renderPage($db, 'cost-prices');
 if (!str_contains($costPricesHtml, '无需逐项目映射') || str_contains($costPricesHtml, '辅材共享映射')) {
     throw new RuntimeException('项目成本价页未体现辅材直接引用共享目录。');
 }
+if (str_contains($costPricesHtml, 'name="pricing_unit"') || str_contains($costPricesHtml, '计价单位')) {
+    throw new RuntimeException('项目成本价页不得允许手工输入或重复显示目录单位。');
+}
+if (!str_contains($costPricesHtml, '单位自动引用所选辅材的目录单位')) {
+    throw new RuntimeException('项目成本价页应说明辅材单位自动继承规则。');
+}
 $baselineHtml = renderPage($db, 'cost-baselines');
 foreach (['辅材直接引用材料管理中的共享目录', '辅材基准价', '资源目录基准价'] as $needle) {
     if (!str_contains($baselineHtml, $needle)) {
         throw new RuntimeException("共享基准价页缺少「{$needle}」。");
+    }
+}
+if (str_contains($baselineHtml, 'name="pricing_unit"') || str_contains($baselineHtml, '计价单位')) {
+    throw new RuntimeException('共享基准价页不得允许手工输入或重复显示目录单位。');
+}
+foreach (['单位自动引用所选辅材的目录单位', '单位自动引用所选资源目录项的单位'] as $needle) {
+    if (!str_contains($baselineHtml, $needle)) {
+        throw new RuntimeException("共享基准价页缺少单位继承说明「{$needle}」。");
     }
 }
 echo "PASS  共享基准价与辅材直接引用 UI 渲染正常\n";
@@ -249,7 +266,7 @@ http_response_code(200);
 $unmigratedLaborHtml = renderPage($db, 'labor-actuals');
 if (
     http_response_code() !== 503
-    || !str_contains($unmigratedLaborHtml, '每日劳务实耗数据库迁移尚未应用')
+    || !str_contains($unmigratedLaborHtml, '每日劳务录入数据库迁移尚未应用')
     || str_contains($unmigratedLaborHtml, '系统发生错误')
 ) {
     throw new RuntimeException('未应用劳务实耗迁移时应显示明确升级指引，而非泛化数据库错误。');

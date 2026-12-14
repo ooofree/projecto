@@ -21,7 +21,8 @@ final class SharedCostBaselineService
     {
         $stmt = $this->db->prepare(
             'SELECT b.baseline_id, b.aux_id, b.catalog_id, b.unit_price,
-                    b.currency_code, b.pricing_unit, b.valid_from, b.valid_to, b.status,
+                    b.currency_code, COALESCE(a.unit, c.unit) AS pricing_unit,
+                    b.valid_from, b.valid_to, b.status,
                     b.created_at, b.updated_at,
                     a.aux_name, a.unit AS aux_unit,
                     c.name AS catalog_name, c.unit AS catalog_unit, c.catalog_type
@@ -45,7 +46,6 @@ final class SharedCostBaselineService
         }
 
         $unitPrice = $this->positiveDecimal($data['unit_price'] ?? null, '基准单价');
-        $pricingUnit = $this->requiredText($data, 'pricing_unit', 50, '计价单位');
         $currency = strtoupper(trim((string) ($data['currency_code'] ?? 'CNY')));
         if (!preg_match('/^[A-Z]{3}$/', $currency)) {
             throw new HttpException('币种代码无效。', 422);
@@ -65,9 +65,7 @@ final class SharedCostBaselineService
         } else {
             $targetUnit = $this->requireCatalog((int) $catalogId);
         }
-        if ($pricingUnit !== $targetUnit) {
-            throw new HttpException('基准价计价单位必须与资源单位一致；当前不支持单位换算。', 422);
-        }
+        $pricingUnit = $targetUnit;
 
         $existing = $this->findTargetRow($auxId, $catalogId);
         if ($existing !== null) {
@@ -175,16 +173,6 @@ final class SharedCostBaselineService
         }
 
         return (string) $catalog['unit'];
-    }
-
-    private function requiredText(array $data, string $key, int $maxLength, string $label): string
-    {
-        $value = trim((string) ($data[$key] ?? ''));
-        if ($value === '' || mb_strlen($value) > $maxLength) {
-            throw new HttpException($label . '不能为空且不超过 ' . $maxLength . ' 字。', 422);
-        }
-
-        return $value;
     }
 
     private function optionalId(mixed $value): ?int

@@ -13,7 +13,7 @@ use ProjectO\HttpException;
  * - 项目隔离：复合项目 FK ＋ 服务端 project_id 校验双重强制。
  * - 目标恰一：辅材（aux_id）或目录项（catalog_id）二选一；材料成本价开关待决策，本服务不接材料。
  * - 同一项目同一对象维护一条当前成本价（upsert）；历史报价链路不受影响。
- * - 单价 > 0、计价单位必填；币种默认 CNY；金额/单价定点，禁 float 计算。
+ * - 单价 > 0；计价单位由服务端从所选辅材/资源目录派生；币种默认 CNY。
  * - 被结果行引用的成本价受 RESTRICT 保护删除，数据库兜底，服务端转可读错误。
  */
 final class CostPriceService
@@ -27,7 +27,8 @@ final class CostPriceService
     {
         $stmt = $this->db->prepare(
             "SELECT p.price_id, p.project_id, p.aux_id, p.catalog_id, p.unit_price,
-                    p.currency_code, p.pricing_unit, p.valid_from, p.valid_to, p.status,
+                    p.currency_code, COALESCE(a.unit, c.unit) AS pricing_unit,
+                    p.valid_from, p.valid_to, p.status,
                     a.aux_name, a.unit AS aux_unit,
                     c.name AS catalog_name, c.unit AS catalog_unit, c.catalog_type
              FROM project_cost_prices p
@@ -56,10 +57,6 @@ final class CostPriceService
 
         $priceId = $this->optionalId($data['price_id'] ?? null);
         $unitPrice = $this->positiveDecimal($data['unit_price'] ?? null, '单价');
-        $pricingUnit = trim((string) ($data['pricing_unit'] ?? ''));
-        if ($pricingUnit === '' || mb_strlen($pricingUnit) > 50) {
-            throw new HttpException('计价单位不能为空且不超过 50 字。', 422);
-        }
 
         $currency = strtoupper(trim((string) ($data['currency_code'] ?? 'CNY')));
         if (!preg_match('/^[A-Z]{3}$/', $currency)) {
@@ -77,11 +74,9 @@ final class CostPriceService
             throw new HttpException('失效日期不能早于生效日期。', 422);
         }
 
-        if ($auxId !== null) {
-            $this->requireAuxiliary($auxId);
-        } else {
-            $this->requireCatalog((int) $catalogId);
-        }
+        $pricingUnit = $auxId !== null
+            ? $this->requireAuxiliary($auxId)
+            : $this->requireCatalog((int) $catalogId);
 
         $existingId = $priceId;
         if ($existingId === null) {
@@ -192,22 +187,28 @@ final class CostPriceService
         }
     }
 
-    private function requireAuxiliary(int $auxId): void
+    private function requireAuxiliary(int $auxId): string
     {
-        $stmt = $this->db->prepare('SELECT 1 FROM Auxiliary_Materials WHERE aux_id = :id');
+        $stmt = $this->db->prepare('SELECT unit FROM Auxiliary_Materials WHERE aux_id = :id');
         $stmt->execute(['id' => $auxId]);
-        if ($stmt->fetchColumn() === false) {
+        $unit = $stmt->fetchColumn();
+        if ($unit === false) {
             throw new HttpException('共享辅材不存在。', 404);
         }
+
+        return (string) $unit;
     }
 
-    private function requireCatalog(int $catalogId): void
+    private function requireCatalog(int $catalogId): string
     {
-        $stmt = $this->db->prepare('SELECT 1 FROM resource_catalog WHERE catalog_id = :id');
+        $stmt = $this->db->prepare('SELECT unit FROM resource_catalog WHERE catalog_id = :id');
         $stmt->execute(['id' => $catalogId]);
-        if ($stmt->fetchColumn() === false) {
+        $unit = $stmt->fetchColumn();
+        if ($unit === false) {
             throw new HttpException('目录项不存在。', 404);
         }
+
+        return (string) $unit;
     }
 
     private function optionalId(mixed $value): ?int

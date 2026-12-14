@@ -54,7 +54,11 @@ final class TestLaborPriceCatalog implements LaborPriceCatalog
 
     public function laborResources(): array
     {
-        return [['catalog_id' => 5, 'name' => '泥瓦人工', 'unit' => $this->unit]];
+        return [
+            ['catalog_id' => 5, 'name' => '泥瓦人工', 'unit' => $this->unit],
+            ['catalog_id' => 6, 'name' => '小时人工', 'unit' => '小时'],
+            ['catalog_id' => 7, 'name' => '无工价人工', 'unit' => '天'],
+        ];
     }
 
     public function resolve(int $projectId, int $catalogId, string $workDate): array
@@ -138,19 +142,19 @@ $db->exec('CREATE TABLE labor_actual_worklogs (
     project_id INTEGER NOT NULL,
     building_id INTEGER,
     building_name_snapshot TEXT,
-    crew_id INTEGER NOT NULL,
-    crew_name_snapshot TEXT NOT NULL,
-    crew_type_snapshot TEXT NOT NULL,
+    crew_id INTEGER,
+    crew_name_snapshot TEXT,
+    crew_type_snapshot TEXT,
     catalog_id INTEGER NOT NULL,
     resource_name_snapshot TEXT NOT NULL,
     work_date TEXT NOT NULL,
     worker_count INTEGER NOT NULL,
-    pricing_unit TEXT NOT NULL,
-    unit_price TEXT NOT NULL,
-    currency_code TEXT NOT NULL,
-    amount TEXT NOT NULL,
-    price_source TEXT NOT NULL,
-    price_source_id INTEGER NOT NULL,
+    pricing_unit TEXT,
+    unit_price TEXT,
+    currency_code TEXT,
+    amount TEXT,
+    price_source TEXT,
+    price_source_id INTEGER,
     request_token TEXT NOT NULL UNIQUE,
     description TEXT,
     recorded_by INTEGER NOT NULL,
@@ -182,14 +186,14 @@ $input = [
 
 $worklogId = $service->create(1, $input, 7);
 $record = $service->find(1, $worklogId);
-laborActualCheck($record !== null && $record['amount'] === '375.7500', 'Person-days must multiply the exact price without float rounding.');
+laborActualCheck($record !== null && $record['amount'] === null && $record['unit_price'] === null, 'New labor entries must not calculate or snapshot a price.');
 laborActualCheck($record['building_name_snapshot'] === 'A楼', 'Building labels must be snapshotted from the verified project space.');
 
 $priceCatalog->unit = '小时';
 $changed = $service->update(1, $worklogId, array_merge($input, ['worker_count' => '4']), 9);
 $updated = $service->find(1, $worklogId);
-laborActualCheck($changed && $updated !== null && $updated['amount'] === '501.0000', 'Corrections must recalculate from the recorded exact unit-price snapshot.');
-laborActualCheck($priceCatalog->resolveCalls === 1, 'An unchanged work date/resource must not silently adopt a later price.');
+laborActualCheck($changed && $updated !== null && $updated['amount'] === null, 'Corrections must keep labor records independent from price calculation.');
+laborActualCheck($priceCatalog->resolveCalls === 0, 'Labor entry must never resolve or require a current rate.');
 $audit = $db->query('SELECT before_values, after_values, changed_by FROM labor_actual_worklog_audit')->fetch();
 $afterValues = json_decode((string) $audit['after_values'], true, flags: JSON_THROW_ON_ERROR);
 laborActualCheck((int) $audit['changed_by'] === 9 && $afterValues['worker_count'] === 4, 'Correction audit must retain before/after values and the editor.');
@@ -202,13 +206,12 @@ laborActualCheck(
     'Submitting an unchanged correction must not create another audit entry.'
 );
 
-$badUnitInput = $input;
-$badUnitInput['catalog_id'] = '6';
-laborActualExpectStatus(
-    static fn () => $service->create(1, $badUnitInput, 7),
-    422,
-    'A non-person-day resource must not create a daily labor actual.'
-);
+$otherUnitInput = $input;
+$otherUnitInput['catalog_id'] = '6';
+$otherUnitInput['request_token'] = str_repeat('c', 32);
+$otherUnitId = $service->create(1, $otherUnitInput, 7);
+$otherUnitRecord = $service->find(1, $otherUnitId);
+laborActualCheck($otherUnitRecord !== null && $otherUnitRecord['resource_name_snapshot'] === '小时人工', 'Labor resource selection must not be hidden or rejected by its price unit.');
 
 $priceCatalog->unit = '人·天';
 $duplicateInput = $input;
@@ -221,11 +224,19 @@ laborActualExpectStatus(
 $noPriceInput = $input;
 $noPriceInput['catalog_id'] = '7';
 $noPriceInput['request_token'] = str_repeat('b', 32);
-laborActualExpectStatus(
-    static fn () => $service->create(1, $noPriceInput, 7),
-    422,
-    'A missing rate must not fall back to zero.'
-);
+$noPriceId = $service->create(1, $noPriceInput, 7);
+$noPriceRecord = $service->find(1, $noPriceId);
+laborActualCheck($noPriceRecord !== null && $noPriceRecord['unit_price'] === null, 'Labor data must save even when the labor type has no price.');
+
+$noCrewInput = array_merge($input, [
+    'building_id' => '',
+    'crew_id' => '',
+    'catalog_id' => '7',
+    'request_token' => str_repeat('d', 32),
+]);
+$noCrewId = $service->create(1, $noCrewInput, 7);
+$noCrewRecord = $service->find(1, $noCrewId);
+laborActualCheck($noCrewRecord !== null && $noCrewRecord['crew_id'] === null, 'A labor entry must not require a crew or building assignment.');
 
 $wrongCrewInput = $input;
 $wrongCrewInput['crew_id'] = '99';

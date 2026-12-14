@@ -14,8 +14,8 @@ use PDO;
  *   ⑤ 缺价：返回 missing，禁按零、禁伪装完整。
  *
  * 本类只解析"当前有效输入"，不做金额公式计算（税率/抵扣/舍入定案前不落数值公式）。
- * 有效性过滤：status = active；valid_from 为空或 <= 今天；valid_to 为空或 >= 今天；
- * 计价单位与组价单位一致校验（V3.0 简化为单位一致，换算表后置）。
+ * 有效性过滤：status = active；valid_from 为空或 <= 今天；valid_to 为空或 >= 今天。
+ * 辅材及资源目录价格的单位直接读取其目录，不依赖价格表中保存的旧单位快照。
  */
 final class PriceResolver
 {
@@ -79,8 +79,8 @@ final class PriceResolver
         $stmt = $this->db->prepare(
             // 注：PDO 关闭模拟预处理（ATTR_EMULATE_PREPARES=false）时，命名占位符会被
             // 逐位置展开，同名占位符重复出现而只绑定一次就会抛 HY093，故两端分别命名。
-            'SELECT p.price_id, p.unit_price, p.currency_code, p.pricing_unit,
-                    a.unit AS resource_unit
+            'SELECT p.price_id, p.unit_price, p.currency_code,
+                    a.unit AS pricing_unit
              FROM project_cost_prices p
              JOIN Auxiliary_Materials a ON a.aux_id = p.aux_id
              WHERE p.project_id = :project_id AND p.aux_id = :aux_id
@@ -99,15 +99,12 @@ final class PriceResolver
         ]);
         $row = $stmt->fetch();
         if ($row !== false) {
-            if ($row['pricing_unit'] !== $row['resource_unit']) {
-                return $this->missing('项目辅材覆盖价计价单位与资源单位不一致');
-            }
             return $this->costPriceResult((int) $row['price_id'], $row, '辅材项目成本价');
         }
 
         $stmt = $this->db->prepare(
-            'SELECT b.baseline_id, b.unit_price, b.currency_code, b.pricing_unit,
-                    a.unit AS resource_unit
+            'SELECT b.baseline_id, b.unit_price, b.currency_code,
+                    a.unit AS pricing_unit
              FROM shared_cost_baselines b
              JOIN Auxiliary_Materials a ON a.aux_id = b.aux_id
              WHERE b.aux_id = :aux_id
@@ -124,9 +121,6 @@ final class PriceResolver
         ]);
         $baseline = $stmt->fetch();
         if ($baseline !== false) {
-            if ($baseline['pricing_unit'] !== $baseline['resource_unit']) {
-                return $this->missing('共享基准价计价单位与辅材目录单位不一致');
-            }
             return $this->baselineResult((int) $baseline['baseline_id'], $baseline, '辅材共享基准价');
         }
 
@@ -139,8 +133,8 @@ final class PriceResolver
     public function forCatalog(int $projectId, int $catalogId, string $today): array
     {
         $stmt = $this->db->prepare(
-            'SELECT p.price_id, p.unit_price, p.currency_code, p.pricing_unit,
-                    c.unit AS resource_unit
+            'SELECT p.price_id, p.unit_price, p.currency_code,
+                    c.unit AS pricing_unit
              FROM project_cost_prices p
              JOIN resource_catalog c ON c.catalog_id = p.catalog_id
              WHERE p.project_id = :project_id AND p.catalog_id = :catalog_id
@@ -159,14 +153,11 @@ final class PriceResolver
         ]);
         $row = $stmt->fetch();
         if ($row !== false) {
-            if ($row['pricing_unit'] !== $row['resource_unit']) {
-                return $this->missing('目录项项目覆盖价计价单位与资源单位不一致');
-            }
             return $this->costPriceResult((int) $row['price_id'], $row, '目录项项目成本价');
         }
 
         $stmt = $this->db->prepare(
-            'SELECT b.baseline_id, b.unit_price, b.currency_code, b.pricing_unit, c.unit AS catalog_unit
+            'SELECT b.baseline_id, b.unit_price, b.currency_code, c.unit AS pricing_unit
              FROM shared_cost_baselines b
              JOIN resource_catalog c ON c.catalog_id = b.catalog_id
              WHERE b.catalog_id = :catalog_id
@@ -183,9 +174,6 @@ final class PriceResolver
         ]);
         $baseline = $stmt->fetch();
         if ($baseline !== false) {
-            if ($baseline['pricing_unit'] !== $baseline['catalog_unit']) {
-                return $this->missing('共享基准价计价单位与资源目录单位不一致');
-            }
             return $this->baselineResult((int) $baseline['baseline_id'], $baseline, '目录项共享基准价');
         }
 

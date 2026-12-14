@@ -223,7 +223,7 @@ layoutCheck(
         && $actualCostsPosition !== false
         && $actualCostsPosition > $areaPositions['实际成本'] && $actualCostsPosition < $areaPositions['工程协同']
         && $laborActualsPosition !== false
-        && $laborActualsPosition > $areaPositions['实际成本'] && $laborActualsPosition < $areaPositions['工程协同']
+        && $laborActualsPosition > $areaPositions['施工管理'] && $laborActualsPosition < $areaPositions['基础设置']
         && $demandPosition !== false
         && $demandPosition > $areaPositions['材料测算与汇总'] && $demandPosition < $areaPositions['工程协同']
         && $materialCostPosition !== false

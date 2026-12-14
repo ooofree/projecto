@@ -52,6 +52,7 @@ $db->exec('CREATE TABLE Role_Permissions (role_id INTEGER, permission_id INTEGER
 $db->exec('CREATE TABLE Plugin_States (plugin_id TEXT PRIMARY KEY, is_enabled INTEGER)');
 $db->exec('CREATE TABLE ProjectO_Migrations (migration TEXT PRIMARY KEY, applied_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec("INSERT INTO ProjectO_Migrations (migration) VALUES ('bom.costing/202612140002_unify_auxiliary_catalog.sql')");
+$db->exec("INSERT INTO ProjectO_Migrations (migration) VALUES ('bom.costing/202612150002_catalog_price_units.sql')");
 $db->exec('CREATE TABLE System_Settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_by INTEGER, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec('CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, project_id INTEGER, entity_type TEXT, entity_id INTEGER, action TEXT, details TEXT, ip_address TEXT, user_agent TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec('CREATE TABLE project_foundation_archive_records (archive_id INTEGER PRIMARY KEY AUTOINCREMENT, entity_type TEXT, entity_id INTEGER, project_id INTEGER, archived_by INTEGER, archived_at TEXT, UNIQUE(entity_type, entity_id))');
@@ -172,6 +173,10 @@ bomCheck(
     isset($registry->migrations()['bom.costing/202612140002_unify_auxiliary_catalog.sql']),
     '统一辅材目录迁移必须由插件清单发现并进入安装器待执行列表'
 );
+bomCheck(
+    isset($registry->migrations()['bom.costing/202612150002_catalog_price_units.sql']),
+    '目录单位对齐迁移必须由插件清单发现并进入安装器待执行列表'
+);
 $permissionInsert = $db->prepare('INSERT INTO Permissions (permission_name, display_name, description, module) VALUES (:name, :display_name, :description, :module)');
 $rolePermissionInsert = $db->prepare('INSERT INTO Role_Permissions (role_id, permission_id) VALUES (1, :permission_id)');
 foreach ($registry->permissions() as $permission) {
@@ -245,7 +250,10 @@ $resolvedAux = $prices->forAuxiliary(1, 201, $today);
 bomCheck($resolvedAux['status'] === 'cost_price', '辅材应取项目成本价');
 bomCheck((float) $resolvedAux['unit_price'] === 12.5, '辅材成本价单价正确');
 $db->exec("UPDATE project_cost_prices SET pricing_unit = 'kg' WHERE price_id = 41");
-bomCheck($prices->forAuxiliary(1, 201, $today)['status'] === 'missing', '辅材项目覆盖价单位不匹配时不得计价');
+bomCheck(
+    $prices->forAuxiliary(1, 201, $today)['pricing_unit'] === 'm',
+    '辅材解析应始终使用目录单位，不受旧价格单位字段影响'
+);
 $db->exec("UPDATE project_cost_prices SET pricing_unit = 'm' WHERE price_id = 41");
 
 // 目录 301：项目成本价有效行。
@@ -254,7 +262,10 @@ $db->exec("INSERT INTO project_cost_prices (price_id, project_id, aux_id, catalo
 $resolvedCat = $prices->forCatalog(1, 301, $today);
 bomCheck($resolvedCat['status'] === 'cost_price', '目录项应取项目成本价');
 $db->exec("UPDATE project_cost_prices SET pricing_unit = 'm' WHERE price_id = 42");
-bomCheck($prices->forCatalog(1, 301, $today)['status'] === 'missing', '目录项项目覆盖价单位不匹配时不得计价');
+bomCheck(
+    $prices->forCatalog(1, 301, $today)['pricing_unit'] === '台班',
+    '资源解析应始终使用目录单位，不受旧价格单位字段影响'
+);
 $db->exec("UPDATE project_cost_prices SET pricing_unit = '台班' WHERE price_id = 42");
 
 echo "Price resolver four-level tests passed.\n";
@@ -271,16 +282,19 @@ $baselineAuxId = $baselines->save([
     'aux_id' => (string) $sharedAuxId,
     'unit_price' => '15.0000',
     'currency_code' => 'CNY',
-    'pricing_unit' => 'm',
     'status' => 'active',
 ], 1);
-bomExpectStatus(fn () => $baselines->save([
+$baselines->save([
     'aux_id' => (string) $sharedAuxId,
     'unit_price' => '15.0000',
     'currency_code' => 'CNY',
     'pricing_unit' => 'kg',
     'status' => 'active',
-], 1), 422, '共享辅材基准价单位不匹配时应拒绝保存');
+], 1);
+bomCheck(
+    $baselines->list()[0]['pricing_unit'] === 'm',
+    '共享辅材基准价保存时必须从目录派生单位并忽略客户端单位'
+);
 bomExpectStatus(fn () => $baselines->save([
     'aux_id' => (string) $sharedAuxId,
     'unit_price' => '15.0000',
@@ -292,16 +306,20 @@ $baselineCatalogId = $baselines->save([
     'catalog_id' => '301',
     'unit_price' => '180.0000',
     'currency_code' => 'CNY',
-    'pricing_unit' => '台班',
     'status' => 'active',
 ], 1);
-bomExpectStatus(fn () => $baselines->save([
+$baselines->save([
     'catalog_id' => '301',
     'unit_price' => '180.0000',
     'currency_code' => 'CNY',
     'pricing_unit' => 'm',
     'status' => 'active',
-], 1), 422, '目录基准价单位不匹配时应拒绝保存');
+], 1);
+$catalogBaselineRows = array_values(array_filter(
+    $baselines->list(),
+    static fn (array $row): bool => (int) $row['catalog_id'] === 301
+));
+bomCheck($catalogBaselineRows[0]['pricing_unit'] === '台班', '目录基准价保存必须从目录派生单位');
 $db->exec("INSERT INTO resource_catalog (catalog_id, catalog_type, name, unit) VALUES (302, 'other', '范围外目录项', '个')");
 bomExpectStatus(fn () => $baselines->save([
     'catalog_id' => '302',
@@ -328,7 +346,6 @@ bomCheck($resolvedSharedAux['status'] === 'shared_baseline', '全局辅材应直
 bomCheck((int) $resolvedSharedAux['shared_cost_baseline_id'] === $baselineAuxId, '共享辅材结果应记录基准价来源');
 $resolvedSharedAuxInOtherProject = $prices->forAuxiliary(2, $sharedAuxId, $today);
 bomCheck($resolvedSharedAuxInOtherProject['status'] === 'shared_baseline', '其他项目应直接引用同一辅材基准价');
-
 $db->exec("INSERT INTO project_cost_prices (project_id, aux_id, catalog_id, unit_price, currency_code, pricing_unit, status)
     VALUES (1, {$sharedAuxId}, NULL, 12.5000, 'CNY', 'm', 'active')");
 $resolvedAuxOverride = $prices->forAuxiliary(1, $sharedAuxId, $today);
@@ -336,7 +353,10 @@ bomCheck($resolvedAuxOverride['status'] === 'cost_price', '项目辅材覆盖价
 bomCheck((float) $resolvedAuxOverride['unit_price'] === 12.5, '项目辅材覆盖价应保留原单价');
 bomCheck($prices->forAuxiliary(2, $sharedAuxId, $today)['status'] === 'shared_baseline', '项目覆盖价不得影响其他项目');
 $db->exec("UPDATE Auxiliary_Materials SET unit = 'kg' WHERE aux_id = {$sharedAuxId}");
-bomCheck($prices->forAuxiliary(2, $sharedAuxId, $today)['status'] === 'missing', '共享辅材单位不匹配时不得继续计价');
+bomCheck(
+    $prices->forAuxiliary(2, $sharedAuxId, $today)['pricing_unit'] === 'kg',
+    '辅材目录单位变更后解析结果必须立即采用新单位'
+);
 $db->exec("UPDATE Auxiliary_Materials SET unit = 'm' WHERE aux_id = {$sharedAuxId}");
 
 $resolvedMissing = $prices->forAuxiliary(2, 215, $today);
@@ -347,7 +367,10 @@ $resolvedCatalogBaseline = $prices->forCatalog(2, 301, $today);
 bomCheck($resolvedCatalogBaseline['status'] === 'shared_baseline', '另一项目无覆盖价时应取共享基准价');
 bomCheck((float) $resolvedCatalogBaseline['unit_price'] === 185.0, '另一项目应取共享基准价当前值');
 $db->exec("UPDATE resource_catalog SET unit = 'm' WHERE catalog_id = 301");
-bomCheck($prices->forCatalog(2, 301, $today)['status'] === 'missing', '目录单位变更后不得继续静默应用不匹配基准价');
+bomCheck(
+    $prices->forCatalog(2, 301, $today)['pricing_unit'] === 'm',
+    '资源目录单位变更后解析结果必须立即采用新单位'
+);
 $db->exec("UPDATE resource_catalog SET unit = '台班' WHERE catalog_id = 301");
 $baselineCostingId = $costings->ensureCosting(2, 107, 1);
 $costings->saveResource(2, $baselineCostingId, [
@@ -359,6 +382,7 @@ $recalc->recalc(2, $baselineCostingId, 1, $today);
 $baselineResult = $costings->listResults(2, $baselineCostingId)[0];
 bomCheck((int) $baselineResult['shared_cost_baseline_id'] === $baselineCatalogId, '重算应持久化共享基准价来源');
 bomCheck($baselineResult['project_cost_price_id'] === null, '共享基准价不得写成项目覆盖价');
+bomCheck($baselineResult['pricing_unit'] === '台班', '组价结果单位应使用资源目录当前单位');
 
 // Project-specific update remains in project 1 and never mutates shared baseline.
 $costPrices = new CostPriceService($db);
@@ -562,22 +586,24 @@ $priceSvc = new CostPriceService($db);
 $db->exec("INSERT INTO Auxiliary_Materials (aux_id, aux_name, unit) VALUES (202, '辅材乙', '个'), (203, '辅材丙', 'kg')");
 
 $auxPriceId = $priceSvc->save(1, [
-    'aux_id' => '202', 'unit_price' => '9.9000', 'pricing_unit' => '个',
+    'aux_id' => '202', 'unit_price' => '9.9000',
     'currency_code' => 'CNY', 'status' => 'active',
 ], 1);
 bomCheck($auxPriceId > 0, '辅材成本价保存应返回编号');
 
 // 同对象再次保存 → upsert 同一行，不产生重复定价。
-$priceSvc->save(1, ['aux_id' => '202', 'unit_price' => '11.0000', 'pricing_unit' => '个'], 1);
+$priceSvc->save(1, ['aux_id' => '202', 'unit_price' => '11.0000', 'pricing_unit' => 'wrong-unit'], 1);
 $auxRows = array_values(array_filter($priceSvc->list(1), static fn (array $p): bool => $p['aux_id'] == 202));
 bomCheck(count($auxRows) === 1, '同辅材只应保留一条当前成本价');
 bomCheck((float) $auxRows[0]['unit_price'] === 11.0, '重复保存应更新原行单价');
 bomCheck($auxRows[0]['aux_name'] === '辅材乙', '成本价清单应带出辅材名称');
+bomCheck($auxRows[0]['pricing_unit'] === '个', '项目辅材价单位必须从目录派生');
 
 // 目录项成本价 upsert（301 已有种子行 42，再次保存更新该行）。
-$priceSvc->save(1, ['catalog_id' => '301', 'unit_price' => '220.0000', 'pricing_unit' => '台班'], 1);
+$priceSvc->save(1, ['catalog_id' => '301', 'unit_price' => '220.0000', 'pricing_unit' => 'wrong-unit'], 1);
 $catRows = array_values(array_filter($priceSvc->list(1), static fn (array $p): bool => $p['catalog_id'] == 301));
 bomCheck(count($catRows) === 1 && (float) $catRows[0]['unit_price'] === 220.0, '目录项重复保存应 upsert 同一行');
+bomCheck($catRows[0]['pricing_unit'] === '台班', '项目资源价单位必须从目录派生');
 
 // 校验：目标恰一；单价大于零；对象归属项目。
 bomExpectStatus(
@@ -613,7 +639,7 @@ bomCheck(count($projectOneAux) === 1 && (float) $projectOneAux[0]['unit_price'] 
 bomCheck(count($projectTwoAux) === 1 && (float) $projectTwoAux[0]['unit_price'] === 5.0, '项目二应保存独立的辅材覆盖价');
 
 // 未被引用的成本价可删除。
-$tmpPriceId = $priceSvc->save(1, ['aux_id' => '203', 'unit_price' => '7.5000', 'pricing_unit' => 'kg'], 1);
+$tmpPriceId = $priceSvc->save(1, ['aux_id' => '203', 'unit_price' => '7.5000'], 1);
 $priceSvc->delete(1, $tmpPriceId);
 bomCheck(array_filter($priceSvc->list(1), static fn (array $p): bool => $p['price_id'] == $tmpPriceId) === [], '未引用成本价删除后清单应移除');
 

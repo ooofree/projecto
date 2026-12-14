@@ -20,14 +20,13 @@ $catalogBaselines = array_values(array_filter($baselines, static fn (array $row)
     <?php if ($auxBaselines !== []): ?>
         <div class="table-wrap">
             <table>
-                <thead><tr><th>共享辅材</th><th>单位</th><th>单价</th><th>计价单位</th><th>币种</th><th>生效区间</th><th>状态</th><th></th></tr></thead>
+                <thead><tr><th>共享辅材</th><th>单位</th><th>单价</th><th>币种</th><th>生效区间</th><th>状态</th><th></th></tr></thead>
                 <tbody>
                 <?php foreach ($auxBaselines as $baseline): ?>
                     <tr>
                         <td><strong><?= $escape($baseline['aux_name']) ?></strong></td>
                         <td><?= $escape($baseline['aux_unit']) ?></td>
                         <td><?= $escape((string) $baseline['unit_price']) ?></td>
-                        <td><?= $escape($baseline['pricing_unit']) ?></td>
                         <td><?= $escape($baseline['currency_code']) ?></td>
                         <td><?= $escape(($baseline['valid_from'] ?? '—') . ' ~ ' . ($baseline['valid_to'] ?? '—')) ?></td>
                         <td><span class="badge"><?= $escape($statusLabels[$baseline['status']] ?? $baseline['status']) ?></span></td>
@@ -59,11 +58,11 @@ $catalogBaselines = array_values(array_filter($baselines, static fn (array $row)
             </select>
         </label>
         <label>单价<input type="number" name="unit_price" min="0.0001" step="0.0001" required></label>
-        <label>计价单位<input name="pricing_unit" maxlength="50" required></label>
         <label>币种<select name="currency_code"><?php foreach ($currencies as $code => $name): ?><option value="<?= $escape($code) ?>"<?= $code === $defaultCurrency ? ' selected' : '' ?>><?= $escape($code) ?></option><?php endforeach; ?></select></label>
         <label>状态<select name="status"><option value="active">生效</option><option value="paused">暂停</option></select></label>
         <label>生效日期<input type="date" name="valid_from"></label>
         <label>失效日期<input type="date" name="valid_to"></label>
+        <p class="field-wide muted">单位自动引用所选辅材的目录单位；请在辅材目录维护单位，不支持单独修改或换算。</p>
         <div class="field-wide"><button class="button button-primary" type="submit">保存辅材基准价</button></div>
     </form>
 </section>
@@ -73,7 +72,7 @@ $catalogBaselines = array_values(array_filter($baselines, static fn (array $row)
     <?php if ($catalogBaselines !== []): ?>
         <div class="table-wrap">
             <table>
-                <thead><tr><th>类型</th><th>目录项</th><th>单位</th><th>单价</th><th>计价单位</th><th>币种</th><th>生效区间</th><th>状态</th><th></th></tr></thead>
+                <thead><tr><th>类型</th><th>目录项</th><th>单位</th><th>单价</th><th>币种</th><th>生效区间</th><th>状态</th><th></th></tr></thead>
                 <tbody>
                 <?php foreach ($catalogBaselines as $baseline): ?>
                     <tr>
@@ -81,7 +80,6 @@ $catalogBaselines = array_values(array_filter($baselines, static fn (array $row)
                         <td><strong><?= $escape($baseline['catalog_name']) ?></strong></td>
                         <td><?= $escape($baseline['catalog_unit']) ?></td>
                         <td><?= $escape((string) $baseline['unit_price']) ?></td>
-                        <td><?= $escape($baseline['pricing_unit']) ?></td>
                         <td><?= $escape($baseline['currency_code']) ?></td>
                         <td><?= $escape(($baseline['valid_from'] ?? '—') . ' ~ ' . ($baseline['valid_to'] ?? '—')) ?></td>
                         <td><span class="badge"><?= $escape($statusLabels[$baseline['status']] ?? $baseline['status']) ?></span></td>
@@ -117,11 +115,11 @@ $catalogBaselines = array_values(array_filter($baselines, static fn (array $row)
             </select>
         </label>
         <label>单价<input type="number" name="unit_price" min="0.0001" step="0.0001" required></label>
-        <label>计价单位<input name="pricing_unit" maxlength="50" required></label>
         <label>币种<select name="currency_code"><?php foreach ($currencies as $code => $name): ?><option value="<?= $escape($code) ?>"<?= $code === $defaultCurrency ? ' selected' : '' ?>><?= $escape($code) ?></option><?php endforeach; ?></select></label>
         <label>状态<select name="status"><option value="active">生效</option><option value="paused">暂停</option></select></label>
         <label>生效日期<input type="date" name="valid_from"></label>
         <label>失效日期<input type="date" name="valid_to"></label>
+        <p class="field-wide muted">单位自动引用所选资源目录项的单位；请在资源目录维护单位，不支持单独修改或换算。</p>
         <div class="field-wide"><button class="button button-primary" type="submit">保存目录项基准价</button></div>
     </form>
 </section>

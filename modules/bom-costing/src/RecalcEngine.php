@@ -16,7 +16,7 @@ use ProjectO\HttpException;
  * - 同一项目同一时刻只有一个重算在跑（MySQL GET_LOCK）；不同项目可并行。
  * - 重算不改 version；人工结构修改由 CostingService 事务内 version+1。
  * - 组成边变化属上游输入，走自动重算、不退草稿（DR-1）；边删→重算时清理对应结果行。
- * - 缺价/单位不匹配/税口径 unknown → 该行不落有效结果，calc_status 降级；禁静默零价。
+ * - 缺价/税口径 unknown → 该行不落有效结果，calc_status 降级；禁静默零价。
  * - 数值金额公式（管理费/利润/税等）在税率与舍入定案前不计算，结果金额列留空，仅落取价来源与单价。
  */
 final class RecalcEngine

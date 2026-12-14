@@ -45,7 +45,10 @@ function preparedLiterals(string $file): array
     return $calls;
 }
 
-$files = glob($root . '/modules/bom-costing/src/*.php') ?: [];
+$files = array_merge(
+    glob($root . '/modules/bom-costing/src/*.php') ?: [],
+    glob($root . '/modules/material-management/src/*.php') ?: []
+);
 $failures = [];
 
 foreach ($files as $file) {

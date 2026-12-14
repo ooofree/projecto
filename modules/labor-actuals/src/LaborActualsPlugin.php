@@ -16,6 +16,7 @@ use ProjectO\Support;
 final class LaborActualsPlugin implements PluginInterface, SidebarNavigationProvider
 {
     private const MIGRATION = 'labor.actuals/202612150001_labor_actual_worklogs.sql';
+    private const ENTRY_MIGRATION = 'labor.actuals/202612150002_labor_actual_entry_only.sql';
 
     private LaborActualsService $actuals;
     private LaborCrewCatalog $crews;
@@ -61,16 +62,12 @@ final class LaborActualsPlugin implements PluginInterface, SidebarNavigationProv
                 $buildingOptions[] = $option;
             }
         }
-        $laborResources = array_values(array_filter(
-            $this->prices->laborResources(),
-            static fn (array $resource): bool => $resource['unit'] === '人·天'
-        ));
+        $laborResources = $this->prices->laborResources();
 
         return $this->context->view('labor-actuals.php', [
-            'title' => '每日劳务实耗',
+            'title' => '工人录入',
             'currentProject' => $project,
             'records' => $data['records'],
-            'summaries' => $data['summaries'],
             'total' => $data['total'],
             'offset' => $data['offset'],
             'buildingOptions' => $buildingOptions,
@@ -139,19 +136,19 @@ final class LaborActualsPlugin implements PluginInterface, SidebarNavigationProv
             throw $this->migrationRequired();
         }
 
-        $statement = $this->context->db->prepare(
-            'SELECT 1 FROM ProjectO_Migrations WHERE migration = :migration'
-        );
-        $statement->execute(['migration' => self::MIGRATION]);
-        if ($statement->fetchColumn() === false) {
-            throw $this->migrationRequired();
+        $statement = $this->context->db->prepare('SELECT 1 FROM ProjectO_Migrations WHERE migration = :migration');
+        foreach ([self::MIGRATION, self::ENTRY_MIGRATION] as $migration) {
+            $statement->execute(['migration' => $migration]);
+            if ($statement->fetchColumn() === false) {
+                throw $this->migrationRequired();
+            }
         }
     }
 
     private function migrationRequired(): HttpException
     {
         return new HttpException(
-            '每日劳务实耗数据库迁移尚未应用。请先运行 labor.actuals 插件迁移，再重试。',
+            '每日劳务录入数据库迁移尚未应用。请先运行 labor.actuals 插件迁移，再重试。',
             503
         );
     }
@@ -199,11 +196,11 @@ final class LaborActualsPlugin implements PluginInterface, SidebarNavigationProv
         }
 
         return [[
-            'group' => 'actuals',
+            'group' => 'construction',
             'page' => 'labor-actuals',
-            'label' => '每日劳务实耗',
-            'icon' => '♧',
-            'order' => 20,
+            'label' => '工人录入',
+            'icon' => '♙',
+            'order' => 10,
         ]];
     }
 }

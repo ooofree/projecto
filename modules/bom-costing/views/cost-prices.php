@@ -22,14 +22,13 @@ $catalogPrices = array_values(array_filter($prices, static fn (array $p): bool =
     <?php else: ?>
         <div class="table-wrap">
             <table>
-                <thead><tr><th>辅材</th><th>单位</th><th>单价</th><th>计价单位</th><th>币种</th><th>生效区间</th><th>状态</th><th></th></tr></thead>
+                <thead><tr><th>辅材</th><th>单位</th><th>单价</th><th>币种</th><th>生效区间</th><th>状态</th><th></th></tr></thead>
                 <tbody>
                 <?php foreach ($auxPrices as $price): ?>
                     <tr>
                         <td><strong><?= $escape($price['aux_name'] ?? '—') ?></strong></td>
                         <td><?= $escape($price['aux_unit'] ?? '—') ?></td>
                         <td><?= $escape((string) $price['unit_price']) ?></td>
-                        <td><?= $escape($price['pricing_unit']) ?></td>
                         <td><?= $escape($price['currency_code']) ?></td>
                         <td><?= $escape(($price['valid_from'] ?? '—') . ' ~ ' . ($price['valid_to'] ?? '—')) ?></td>
                         <td><span class="badge"><?= $escape($statusLabels[$price['status']] ?? $price['status']) ?></span></td>
@@ -62,7 +61,6 @@ $catalogPrices = array_values(array_filter($prices, static fn (array $p): bool =
                 </select>
             </label>
             <label>单价<input type="number" name="unit_price" min="0.0001" step="0.0001" required></label>
-            <label>计价单位<input name="pricing_unit" maxlength="50" placeholder="如：个／kg／台班" required></label>
             <label>币种
                 <select name="currency_code">
                     <?php foreach ($currencies as $code => $name): ?>
@@ -78,6 +76,7 @@ $catalogPrices = array_values(array_filter($prices, static fn (array $p): bool =
             </label>
             <label>生效日期<input type="date" name="valid_from"></label>
             <label>失效日期<input type="date" name="valid_to"></label>
+            <p class="field-wide muted">单位自动引用所选辅材的目录单位；请在辅材目录维护单位，不支持单独修改或换算。</p>
             <div class="field-wide"><button class="button button-primary" type="submit">保存辅材成本价</button></div>
         </form>
     <?php endif; ?>
@@ -90,7 +89,7 @@ $catalogPrices = array_values(array_filter($prices, static fn (array $p): bool =
     <?php else: ?>
         <div class="table-wrap">
             <table>
-                <thead><tr><th>类型</th><th>目录项</th><th>单位</th><th>单价</th><th>计价单位</th><th>币种</th><th>生效区间</th><th>状态</th><th></th></tr></thead>
+                <thead><tr><th>类型</th><th>目录项</th><th>单位</th><th>单价</th><th>币种</th><th>生效区间</th><th>状态</th><th></th></tr></thead>
                 <tbody>
                 <?php foreach ($catalogPrices as $price): ?>
                     <tr>
@@ -98,7 +97,6 @@ $catalogPrices = array_values(array_filter($prices, static fn (array $p): bool =
                         <td><strong><?= $escape($price['catalog_name'] ?? '—') ?></strong></td>
                         <td><?= $escape($price['catalog_unit'] ?? '—') ?></td>
                         <td><?= $escape((string) $price['unit_price']) ?></td>
-                        <td><?= $escape($price['pricing_unit']) ?></td>
                         <td><?= $escape($price['currency_code']) ?></td>
                         <td><?= $escape(($price['valid_from'] ?? '—') . ' ~ ' . ($price['valid_to'] ?? '—')) ?></td>
                         <td><span class="badge"><?= $escape($statusLabels[$price['status']] ?? $price['status']) ?></span></td>
@@ -135,7 +133,6 @@ $catalogPrices = array_values(array_filter($prices, static fn (array $p): bool =
                 </select>
             </label>
             <label>单价<input type="number" name="unit_price" min="0.0001" step="0.0001" required></label>
-            <label>计价单位<input name="pricing_unit" maxlength="50" placeholder="如：次／台班／工日" required></label>
             <label>币种
                 <select name="currency_code">
                     <?php foreach ($currencies as $code => $name): ?>
@@ -151,6 +148,7 @@ $catalogPrices = array_values(array_filter($prices, static fn (array $p): bool =
             </label>
             <label>生效日期<input type="date" name="valid_from"></label>
             <label>失效日期<input type="date" name="valid_to"></label>
+            <p class="field-wide muted">单位自动引用所选资源目录项的单位；请在资源目录维护单位，不支持单独修改或换算。</p>
             <div class="field-wide"><button class="button button-primary" type="submit">保存目录项成本价</button></div>
         </form>
     <?php endif; ?>
