@@ -10,6 +10,7 @@ use ProjectO\HttpException;
 use ProjectO\Plugin\PluginContext;
 use ProjectO\Plugin\PluginInterface;
 use ProjectO\Plugin\PluginResponse;
+use ProjectO\Plugin\ProjectHomeSummaryProvider;
 use ProjectO\Plugin\SidebarNavigationProvider;
 use ProjectO\Storage\CloudStorageSettings;
 use ProjectO\Storage\ImageUpload;
@@ -17,7 +18,7 @@ use ProjectO\Storage\ObjectStorageInterface;
 use ProjectO\Storage\R2ObjectStorage;
 use ProjectO\Support;
 
-final class DocumentManagementPlugin implements PluginInterface, SidebarNavigationProvider
+final class DocumentManagementPlugin implements PluginInterface, SidebarNavigationProvider, ProjectHomeSummaryProvider
 {
     private const ISSUE_STATUS_LABELS = [
         'open' => '待评估',
@@ -146,6 +147,91 @@ final class DocumentManagementPlugin implements PluginInterface, SidebarNavigati
             'openRfiCount' => $metrics['pending_rfi_count'],
             'homeMetrics' => $metrics,
         ]);
+    }
+
+    /**
+     * V2.2 project cockpit: counts only, straight from the status enums this
+     * module already owns. Nothing is aged, scored or ranked here — the
+     * document overview keeps that logic.
+     *
+     * @return array{metrics: list<array<string,mixed>>, tasks: list<array<string,mixed>>}
+     */
+    public function projectHomeSummary(int $projectId): array
+    {
+        if (!Support::hasPermission($this->context->db, 'view_issues')) {
+            return [];
+        }
+
+        $issueStatement = $this->context->db->prepare(
+            'SELECT status, COUNT(*) AS total FROM document_issues WHERE project_id = :project_id GROUP BY status'
+        );
+        $issueStatement->execute(['project_id' => $projectId]);
+        $openIssues = 0;
+        foreach ($issueStatement->fetchAll() as $row) {
+            if ((string) $row['status'] !== 'closed') {
+                $openIssues += (int) $row['total'];
+            }
+        }
+
+        $rfiStatement = $this->context->db->prepare(
+            'SELECT status, due_date FROM document_rfis WHERE project_id = :project_id'
+        );
+        $rfiStatement->execute(['project_id' => $projectId]);
+        $pendingRfis = 0;
+        $overdueRfis = 0;
+        $today = Support::nowLocal('Y-m-d');
+        foreach ($rfiStatement->fetchAll() as $row) {
+            if ((string) $row['status'] === 'closed') {
+                continue;
+            }
+            $pendingRfis++;
+            $dueDay = substr(trim((string) ($row['due_date'] ?? '')), 0, 10);
+            if ($dueDay !== '' && $dueDay < $today) {
+                $overdueRfis++;
+            }
+        }
+
+        $metrics = [[
+            'key' => 'issue_open',
+            'label' => '问题待关闭',
+            'value' => (string) $openIssues,
+            'note' => '待评估/处理中/待关闭',
+            'tone' => $openIssues > 0 ? 'warn' : 'ok',
+            'page' => 'issues',
+        ], [
+            'key' => 'rfi_pending',
+            'label' => 'RFI 待回复',
+            'value' => (string) $pendingRfis,
+            'note' => $overdueRfis > 0 ? '含超期 ' . $overdueRfis . ' 项' : '未关闭的 RFI',
+            'tone' => $overdueRfis > 0 ? 'danger' : ($pendingRfis > 0 ? 'warn' : 'ok'),
+            'page' => 'rfis',
+        ]];
+
+        $tasks = [];
+        if ($openIssues > 0) {
+            $tasks[] = [
+                'key' => 'issue_open',
+                'title' => '现场问题待关闭',
+                'count' => $openIssues,
+                'note' => '进入问题清单，按状态推进评估、处理与关闭。',
+                'tone' => 'warn',
+                'page' => 'issues',
+            ];
+        }
+        if ($pendingRfis > 0) {
+            $tasks[] = [
+                'key' => 'rfi_pending',
+                'title' => 'RFI 待回复',
+                'count' => $pendingRfis,
+                'note' => $overdueRfis > 0
+                    ? '其中 ' . $overdueRfis . ' 项已过回复期限；进入 RFI 列表跟进。'
+                    : '进入 RFI 列表跟进回复进度。',
+                'tone' => $overdueRfis > 0 ? 'danger' : 'warn',
+                'page' => 'rfis',
+            ];
+        }
+
+        return ['metrics' => $metrics, 'tasks' => $tasks];
     }
 
     /**

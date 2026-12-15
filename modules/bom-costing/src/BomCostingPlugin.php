@@ -9,11 +9,12 @@ use ProjectO\Modules\MaterialManagement\MaterialCatalogService;
 use ProjectO\Plugin\PluginContext;
 use ProjectO\Plugin\PluginInterface;
 use ProjectO\Plugin\PluginResponse;
+use ProjectO\Plugin\ProjectHomeSummaryProvider;
 use ProjectO\Plugin\ServicePublisher;
 use ProjectO\Plugin\SidebarNavigationProvider;
 use ProjectO\Support;
 
-final class BomCostingPlugin implements PluginInterface, ServicePublisher, SidebarNavigationProvider
+final class BomCostingPlugin implements PluginInterface, ServicePublisher, SidebarNavigationProvider, ProjectHomeSummaryProvider
 {
     private const SHARED_BASELINE_MIGRATION = 'bom.costing/202612140002_unify_auxiliary_catalog.sql';
 
@@ -50,6 +51,7 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
     public function dispatch(string $handler, array $input): PluginResponse
     {
         return match ($handler) {
+            'bom-home' => $this->bomHome(),
             'costings' => $this->costingsIndex($input),
             'costing.detail' => $this->costingDetail($input),
             'costing.preview' => $this->previewCosting($input),
@@ -902,6 +904,8 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
     private function nav(): array
     {
         return [
+            'home' => Support::hasPermission($this->context->db, 'view_costings')
+                && Support::hasPermission($this->context->db, 'view_projects'),
             'costings' => Support::hasPermission($this->context->db, 'view_costings')
                 && Support::hasPermission($this->context->db, 'view_projects'),
             'prices' => Support::hasPermission($this->context->db, 'view_costings')
@@ -919,6 +923,7 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
         $nav = $this->nav();
         $items = [];
         foreach ([
+            ['home', 'bom-home', 'BOM 首页', '▦', 5],
             ['costings', 'costings', 'BOM 组价', '◧', 10],
             ['prices', 'cost-prices', '成本价', '¥', 40],
             ['catalog', 'cost-catalog', '资源目录', '⚙', 60],
@@ -940,6 +945,145 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
         }
 
         return $items;
+    }
+
+    /**
+     * V2.2 BOM home: the module landing page. It reads the same services as the
+     * detail pages, so no figure here can drift from them; every number links
+     * to the page that owns it instead of letting the user edit upstream data
+     * in place.
+     */
+    private function bomHome(): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_costings');
+        Support::requirePermission($this->context->db, 'view_projects');
+        $project = $this->context->requireCurrentProject();
+        $projectId = (int) $project['project_id'];
+
+        return $this->context->view('bom-home.php', [
+            'title' => 'BOM 首页',
+            'currentProject' => $project,
+            'data' => (new BomHomeService($this->context->db))->overview($projectId),
+            'canEditCostings' => Support::hasPermission($this->context->db, 'edit_costings'),
+            'canViewActuals' => Support::hasPermission($this->context->db, 'view_actual_costs'),
+            'canViewTenders' => Support::hasPermission($this->context->db, 'view_tenders'),
+            'canViewEstimates' => Support::hasPermission($this->context->db, 'view_material_estimates'),
+            'nav' => $this->nav(),
+            'generatedAt' => Support::nowLocal('Y-m-d H:i'),
+        ]);
+    }
+
+    /**
+     * V2.2 project cockpit: costing progress and the four cost layers.
+     *
+     * The paid layer has no data source anywhere in the platform, so it is
+     * reported as 未接入 instead of a zero; the target cost covers only priced
+     * materials and says so.
+     *
+     * @return array{metrics: list<array<string,mixed>>, tasks: list<array<string,mixed>>, costs: list<array<string,mixed>>}
+     */
+    public function projectHomeSummary(int $projectId): array
+    {
+        if (
+            !Support::hasPermission($this->context->db, 'view_costings')
+            || !Support::hasPermission($this->context->db, 'view_projects')
+        ) {
+            return [];
+        }
+
+        $overview = (new BomHomeService($this->context->db))->overview($projectId);
+        $costing = $overview['costing'];
+        $costs = $overview['costs'];
+
+        $metrics = [
+            [
+                'key' => 'costing_progress',
+                'label' => 'BOM 组价',
+                'value' => $costing['confirmed'] . ' / ' . $costing['total'],
+                'note' => '已确认 / 全部组价',
+                'tone' => $costing['total'] > 0 && $costing['confirmed'] === $costing['total'] ? 'ok' : 'neutral',
+                'page' => 'costings',
+            ],
+            [
+                'key' => 'costing_unpriced',
+                'label' => '未组价材料',
+                'value' => (string) $overview['unpriced_materials'],
+                'note' => '清单已挂父材料、尚无组价',
+                'tone' => $overview['unpriced_materials'] > 0 ? 'warn' : 'ok',
+                'page' => 'costings',
+            ],
+        ];
+
+        $tasks = [];
+        if ($costing['draft'] > 0) {
+            $tasks[] = [
+                'key' => 'costing_draft',
+                'title' => 'BOM 组价待确认',
+                'count' => $costing['draft'],
+                'note' => '草稿组价不进入目标成本口径，进入 BOM 组价逐项核对确认。',
+                'tone' => 'warn',
+                'page' => 'costings',
+            ];
+        }
+        if ($overview['unpriced_materials'] > 0) {
+            $tasks[] = [
+                'key' => 'costing_unpriced',
+                'title' => '清单材料未组价',
+                'count' => $overview['unpriced_materials'],
+                'note' => '这些材料已挂清单但无组价，目标成本不含其成本。',
+                'tone' => 'warn',
+                'page' => 'costings',
+            ];
+        }
+        if ($costing['incomplete'] > 0) {
+            $tasks[] = [
+                'key' => 'costing_incomplete',
+                'title' => '组价缺项待补',
+                'count' => $costing['incomplete'],
+                'note' => '组价存在未定价资源行，结果不完整。',
+                'tone' => 'danger',
+                'page' => 'costings',
+            ];
+        }
+
+        $costRows = [
+            [
+                'label' => '招标收入',
+                'value' => self::money($costs['income']),
+                'note' => $costs['income_unlinked'] > 0
+                    ? '未关联父材料的清单金额 ' . self::money($costs['income_unlinked']) . ' 未计入'
+                    : '按清单数量 × 综合单价合计',
+                'tone' => $costs['income'] > 0 ? 'ok' : 'muted',
+            ],
+            [
+                'label' => '目标成本',
+                'value' => $costs['target'] > 0 ? self::money($costs['target']) : '无数据',
+                'note' => '成本价口径，不含管理费/利润/税；未组价（成本口径，含零计价）' . $costs['unpriced_count'] . ' 项不计入',
+                'tone' => $costs['unpriced_count'] > 0 ? 'warn' : ($costs['target'] > 0 ? 'ok' : 'muted'),
+            ],
+            [
+                'label' => '施工实耗',
+                'value' => ($costs['actual'] + $costs['actual_child']) > 0
+                    ? self::money($costs['actual'] + $costs['actual_child'])
+                    : '无数据',
+                'note' => '手工台账净额；子件实耗 ' . self::money($costs['actual_child']),
+                'tone' => 'neutral',
+            ],
+            [
+                'label' => '财务实付',
+                'value' => '未接入',
+                'note' => '平台暂无支付数据源，不按 0 计',
+                'tone' => 'muted',
+            ],
+        ];
+
+        return ['metrics' => $metrics, 'tasks' => $tasks, 'costs' => $costRows];
+    }
+
+    /** Display-only money formatting; the currency stays whatever the rows record. */
+    private static function money(float $amount): string
+    {
+        return number_format($amount, 2, '.', ',') . ' 元';
     }
 
     private function currentProjectId(): int

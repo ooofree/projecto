@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace ProjectO\Plugin;
 
 use PDO;
+use PDOException;
 use ProjectO\Storage\ObjectStorageInterface;
 use RuntimeException;
 
@@ -21,6 +22,8 @@ final class PluginRegistry
     private array $projectDirectory = [];
     /** @var list<array{plugin: string, provider: ProjectProgressProvider}> */
     private array $progressProviders = [];
+    /** @var list<array{plugin: string, provider: ProjectHomeSummaryProvider}> */
+    private array $homeProviders = [];
     private PluginEventBus $eventBus;
     private PluginServiceRegistry $services;
 
@@ -151,6 +154,13 @@ final class PluginRegistry
             // gate and its own progress yardstick.
             if ($plugin instanceof ProjectProgressProvider) {
                 $this->progressProviders[] = ['plugin' => $id, 'provider' => $plugin];
+            }
+
+            // V2.2 project cockpit: each module contributes its own read-only
+            // figures (counts, pending work, cost-layer status). Collected here
+            // but queried lazily by projectHomeSummary().
+            if ($plugin instanceof ProjectHomeSummaryProvider) {
+                $this->homeProviders[] = ['plugin' => $id, 'provider' => $plugin];
             }
 
             // "provides" publishes this plugin's implementation of a core
@@ -367,6 +377,74 @@ final class PluginRegistry
     public function migrations(): array
     {
         return $this->migrations;
+    }
+
+    /**
+     * Aggregated project-cockpit figures for one project, contributed by the
+     * enabled plugins that implement ProjectHomeSummaryProvider.
+     *
+     * The core never computes a business number: it validates the row shape and
+     * concatenates the sections in plugin dependency order. Providers keep their
+     * own permission gates, so an unauthorized module contributes nothing.
+     *
+     * @return array{metrics: list<array<string,mixed>>, tasks: list<array<string,mixed>>, costs: list<array<string,mixed>>}
+     */
+    public function projectHomeSummary(int $projectId): array
+    {
+        $summary = ['metrics' => [], 'tasks' => [], 'costs' => []];
+        if ($projectId < 1) {
+            return $summary;
+        }
+
+        foreach ($this->homeProviders as $entry) {
+            // A plugin can be enabled before its migrations run (the BOM module
+            // already surfaces that state on its own pages). A missing table must
+            // degrade this one section, not take down the whole home page, so a
+            // database error is logged and the provider contributes nothing.
+            // Programming errors are not caught.
+            try {
+                $contribution = $entry['provider']->projectHomeSummary($projectId);
+            } catch (PDOException $exception) {
+                error_log(sprintf(
+                    'project home summary skipped for plugin %s: %s',
+                    $entry['plugin'],
+                    $exception->getMessage()
+                ));
+                continue;
+            }
+            if (!is_array($contribution)) {
+                throw new RuntimeException("Plugin {$entry['plugin']} declares an invalid project home summary.");
+            }
+            foreach (['metrics', 'tasks', 'costs'] as $section) {
+                if (!array_key_exists($section, $contribution)) {
+                    continue;
+                }
+                if (!is_array($contribution[$section])) {
+                    throw new RuntimeException("Plugin {$entry['plugin']} declares an invalid project home summary.");
+                }
+                foreach ($contribution[$section] as $row) {
+                    if (!is_array($row)) {
+                        throw new RuntimeException("Plugin {$entry['plugin']} declares an invalid project home summary row.");
+                    }
+                    $labelKey = $section === 'tasks' ? 'title' : 'label';
+                    if (!isset($row[$labelKey]) || !is_string($row[$labelKey]) || trim($row[$labelKey]) === '') {
+                        throw new RuntimeException("Plugin {$entry['plugin']} declares an invalid project home summary row.");
+                    }
+                    if ($section !== 'tasks' && (!isset($row['value']) || !is_string($row['value']))) {
+                        throw new RuntimeException("Plugin {$entry['plugin']} declares an invalid project home summary row.");
+                    }
+                    if ($section === 'tasks' && isset($row['count']) && !is_int($row['count'])) {
+                        throw new RuntimeException("Plugin {$entry['plugin']} declares an invalid project home summary row.");
+                    }
+                    if (isset($row['page']) && (!is_string($row['page']) || preg_match('/^[a-z0-9-]+$/', $row['page']) !== 1)) {
+                        throw new RuntimeException("Plugin {$entry['plugin']} declares an invalid project home summary row.");
+                    }
+                    $summary[$section][] = $row;
+                }
+            }
+        }
+
+        return $summary;
     }
 
     /**

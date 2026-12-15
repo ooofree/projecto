@@ -258,6 +258,7 @@ $db->exec('CREATE TABLE Brands (brand_id INTEGER PRIMARY KEY AUTOINCREMENT, bran
 $db->exec(
     'CREATE TABLE Suppliers (
         supplier_id INTEGER PRIMARY KEY AUTOINCREMENT, supplier_name TEXT NOT NULL,
+        main_business TEXT,
         contact_person TEXT, phone_number TEXT, address TEXT, country_code TEXT, website_url TEXT
     )'
 );
@@ -405,9 +406,20 @@ $materialId = $catalog->saveMaterial(1, [
 $brandId = $catalog->saveBrand(['brand_name' => '示例品牌', 'external_link' => 'https://example.test/brand']);
 $supplierId = $catalog->saveSupplier([
     'supplier_name' => '供应商甲',
+    'main_business' => '石材 · 人造石',
     'country_code' => 'cn',
     'website_url' => 'https://example.test',
 ]);
+$supplierRow = null;
+foreach ($catalog->supplierData()['suppliers'] as $row) {
+    if ((int) $row['supplier_id'] === (int) $supplierId) {
+        $supplierRow = $row;
+    }
+}
+materialTestCheck(
+    $supplierRow !== null && $supplierRow['main_business'] === '石材 · 人造石',
+    'Supplier main business must round-trip through save and the directory query.'
+);
 $supplierMaterialId = $catalog->saveSupplierMaterial([
     'supplier_id' => (string) $supplierId,
     'brand_id' => (string) $brandId,

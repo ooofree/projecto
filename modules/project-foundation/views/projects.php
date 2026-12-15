@@ -221,6 +221,150 @@ ob_start();
     </dialog>
 <?php endif; ?>
 
+<?php
+// V2.2 project cockpit: the current project's own figures, above the portfolio.
+// Every number comes from the owning module through ProjectHomeSummaryProvider;
+// a module the viewer may not read simply contributes nothing, and the block
+// says so instead of showing a zero. Plan progress is the schedule yardstick
+// (elapsed share of start_date..end_date) and is labelled as such — the platform
+// has no milestone table.
+$homeSummary = is_array($projectHomeSummary ?? null)
+    ? $projectHomeSummary + ['metrics' => [], 'tasks' => [], 'costs' => []]
+    : ['metrics' => [], 'tasks' => [], 'costs' => []];
+$cockpitProject = ($currentProjectId > 0 && !$archivedView && is_array($currentProject ?? null)) ? $currentProject : null;
+$cockpitProgress = $cockpitProject !== null
+    ? project_progress_card_meta($cockpitProject, $projectProgress[$currentProjectId] ?? null, $todayDate)
+    : null;
+$cockpitToneClass = static function (string $tone): string {
+    return match ($tone) {
+        'ok' => 'is-green',
+        'warn' => 'is-amber',
+        'danger' => 'is-red',
+        default => 'is-neutral',
+    };
+};
+?>
+
+<?php if ($cockpitProject !== null): ?>
+    <section class="home-cockpit" aria-labelledby="cockpit-title">
+        <div class="cockpit-head">
+            <div>
+                <p class="eyebrow">当前项目驾驶舱</p>
+                <h2 id="cockpit-title"><?= $escape($cockpitProject['project_name']) ?></h2>
+                <p class="muted">
+                    <span class="status-pill status-<?= $escape((string) $cockpitProject['status']) ?>"><?= $escape($statusLabels[$cockpitProject['status']] ?? $cockpitProject['status']) ?></span>
+                    <span class="cockpit-meta-sep">·</span>
+                    <?= $escape($cockpitProject['start_date'] ?: '未设开始') ?> 至 <?= $escape($cockpitProject['end_date'] ?: '未设结束') ?>
+                    <span class="cockpit-meta-sep">·</span> 当前工作区
+                </p>
+            </div>
+        </div>
+
+        <div class="cockpit-grid">
+            <article class="cockpit-card cockpit-progress tone-<?= $escape($cockpitProgress['tone'] ?? 'none') ?>">
+                <header class="cockpit-card-head">
+                    <h3>工程验收进度</h3>
+                    <?php if (!empty($cockpitProgress['visible'])): ?>
+                        <span class="status-badge <?= $escape($cockpitProgress['chipClass']) ?>"><?= $escape($cockpitProgress['chip']) ?></span>
+                    <?php endif; ?>
+                </header>
+                <?php if ($cockpitProgress !== null && $cockpitProgress['visible']): ?>
+                    <p class="cockpit-big"><?= $escape($cockpitProgress['value']) ?></p>
+                    <?php if ($cockpitProgress['done'] !== null): ?>
+                        <div class="cockpit-track" aria-hidden="true">
+                            <span class="cockpit-track-submitted" style="width: <?= number_format($cockpitProgress['submitted'], 1, '.', '') ?>%"></span>
+                            <span class="cockpit-track-fill" style="width: <?= number_format($cockpitProgress['done'], 1, '.', '') ?>%"></span>
+                            <?php if ($cockpitProgress['planned'] !== null): ?>
+                                <span class="cockpit-track-target" style="left: <?= number_format($cockpitProgress['planned'], 1, '.', '') ?>%" title="按工期应完成位置"></span>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
+                    <p class="cockpit-foot"><?= $escape(implode(' · ', $cockpitProgress['foot'])) ?></p>
+                    <p class="cockpit-caption">
+                        <?= $cockpitProgress['planned'] !== null
+                            ? '进度按已验收工程量加权；竖线为按工期推算的应完成位置，不是计划节点。'
+                            : '进度按已验收工程量加权；项目未排工期，无应完成位置。' ?>
+                    </p>
+                <?php else: ?>
+                    <p class="cockpit-empty">尚未建立工程消项计划，或当前账号没有工程消项查看权限。</p>
+                <?php endif; ?>
+            </article>
+
+            <div class="cockpit-kpis" role="list" aria-label="项目关键指标">
+                <?php if ($homeSummary['metrics'] === []): ?>
+                    <p class="cockpit-empty">暂无可显示的项目指标。</p>
+                <?php endif; ?>
+                <?php foreach ($homeSummary['metrics'] as $metric): ?>
+                    <?php $metricHref = isset($metric['page']) ? '?page=' . rawurlencode((string) $metric['page']) : null; ?>
+                    <?php if ($metricHref !== null): ?>
+                        <a class="cockpit-kpi" role="listitem" href="<?= $escape($metricHref) ?>">
+                    <?php else: ?>
+                        <div class="cockpit-kpi" role="listitem">
+                    <?php endif; ?>
+                        <span class="cockpit-kpi-label"><?= $escape((string) $metric['label']) ?></span>
+                        <span class="cockpit-kpi-value <?= $cockpitToneClass((string) ($metric['tone'] ?? 'neutral')) ?>"><?= $escape((string) $metric['value']) ?></span>
+                        <span class="cockpit-kpi-note"><?= $escape((string) ($metric['note'] ?? '')) ?></span>
+                    <?php if ($metricHref !== null): ?>
+                        </a>
+                    <?php else: ?>
+                        </div>
+                    <?php endif; ?>
+                <?php endforeach; ?>
+            </div>
+        </div>
+
+        <div class="cockpit-grid cockpit-grid--split">
+            <article class="cockpit-card">
+                <header class="cockpit-card-head">
+                    <h3>待处理事项</h3>
+                    <span class="muted tiny"><?= count($homeSummary['tasks']) ?> 类</span>
+                </header>
+                <?php if ($homeSummary['tasks'] === []): ?>
+                    <p class="cockpit-empty">暂无待处理事项。</p>
+                <?php else: ?>
+                    <ul class="cockpit-tasks">
+                        <?php foreach ($homeSummary['tasks'] as $task): ?>
+                            <li class="cockpit-task">
+                                <span class="cockpit-task-badge <?= $cockpitToneClass((string) ($task['tone'] ?? 'neutral')) ?>"><?= (int) ($task['count'] ?? 0) ?></span>
+                                <div class="cockpit-task-main">
+                                    <p class="cockpit-task-title"><?= $escape((string) $task['title']) ?></p>
+                                    <p class="cockpit-task-note"><?= $escape((string) ($task['note'] ?? '')) ?></p>
+                                </div>
+                                <?php if (isset($task['page'])): ?>
+                                    <a class="cockpit-task-link" href="?page=<?= $escape(rawurlencode((string) $task['page'])) ?>">处理 →</a>
+                                <?php endif; ?>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+            </article>
+
+            <article class="cockpit-card">
+                <header class="cockpit-card-head">
+                    <h3>成本数据完整性</h3>
+                    <span class="muted tiny">BOM 与成本</span>
+                </header>
+                <?php if ($homeSummary['costs'] === []): ?>
+                    <p class="cockpit-empty">成本数据未接入，或当前账号没有 BOM 与成本查看权限。</p>
+                <?php else: ?>
+                    <dl class="cockpit-costs">
+                        <?php foreach ($homeSummary['costs'] as $cost): ?>
+                            <div class="cockpit-cost-row">
+                                <dt><?= $escape((string) $cost['label']) ?></dt>
+                                <dd>
+                                    <span class="cockpit-cost-value <?= $cockpitToneClass((string) ($cost['tone'] ?? 'neutral')) ?>"><?= $escape((string) $cost['value']) ?></span>
+                                    <span class="cockpit-cost-note"><?= $escape((string) ($cost['note'] ?? '')) ?></span>
+                                </dd>
+                            </div>
+                        <?php endforeach; ?>
+                    </dl>
+                    <p class="cockpit-caption">目标成本为成本价口径（Σ 数量×单价，不含管理费/利润/税）；施工实耗为手工台账净额。</p>
+                <?php endif; ?>
+            </article>
+        </div>
+    </section>
+<?php endif; ?>
+
 <?php if (!$archivedView): ?>
     <section class="stats portfolio-stats" aria-label="项目组合报表">
         <div class="stat">

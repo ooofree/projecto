@@ -13,6 +13,7 @@
         "ProjectO\\Contracts\\LaborPriceCatalog"
     ],
     "routes": {
+        "GET bom-home": "bom-home",
         "GET costings": "costings",
         "GET costing-detail": "costing.detail",
         "GET cost-catalog": "catalog.index",

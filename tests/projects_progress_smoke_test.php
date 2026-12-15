@@ -49,7 +49,7 @@ $db->exec('INSERT INTO Role_Permissions (role_id, permission_id) VALUES (1, 1), 
 
 // Closeout tables the project-home progress aggregate reads (read-only).
 $db->exec('CREATE TABLE project_closeout_plans (plan_id INTEGER PRIMARY KEY, project_id INTEGER, status TEXT)');
-$db->exec('CREATE TABLE project_closeout_items (item_id INTEGER PRIMARY KEY, project_id INTEGER, plan_id INTEGER, material_id INTEGER, status TEXT)');
+$db->exec('CREATE TABLE project_closeout_items (item_id INTEGER PRIMARY KEY, project_id INTEGER, plan_id INTEGER, material_id INTEGER, status TEXT, planned_end_date TEXT)');
 $db->exec('CREATE TABLE project_closeout_locations (location_id INTEGER PRIMARY KEY, project_id INTEGER, item_id INTEGER, status TEXT, baseline_qty NUMERIC)');
 
 $today = Support::nowLocal('Y-m-d');

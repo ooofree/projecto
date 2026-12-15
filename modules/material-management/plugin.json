@@ -10,6 +10,7 @@
     ],
     "routes": {
         "GET materials": "materials",
+        "GET material-detail": "material.detail",
         "GET brands": "brands",
         "GET auxiliary-materials": "auxiliaries",
         "GET suppliers": "suppliers",
@@ -61,7 +62,10 @@
         "POST material.tender.boq.materials": "tender.boq.materials"
     },
     "assets": [
-        "sample-coverage.js"
+        "sample-coverage.js",
+        "auxiliaries.js",
+        "material-drawer.js",
+        "suppliers.js"
     ],
     "migrations": [
         "database/migrations"

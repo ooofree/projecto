@@ -5,6 +5,7 @@ namespace ProjectO\Modules\MaterialManagement;
 
 use DateTimeImmutable;
 use PDO;
+use ProjectO\CountryCatalog;
 use ProjectO\CurrencyCatalog;
 use ProjectO\HttpException;
 use Throwable;
@@ -150,7 +151,7 @@ final class MaterialCatalogService
     {
         return [
             'suppliers' => $this->db->query(
-                'SELECT supplier_id, supplier_name, contact_person, phone_number, address,
+                'SELECT supplier_id, supplier_name, main_business, contact_person, phone_number, address,
                         country_code, website_url
                  FROM Suppliers ORDER BY supplier_name, supplier_id'
             )->fetchAll(),
@@ -971,33 +972,42 @@ final class MaterialCatalogService
     {
         $id = $this->optionalId($data['supplier_id'] ?? null);
         $name = $this->requiredText($data, 'supplier_name', 255, '供应商名称');
+        $mainBusiness = $this->optionalText($data, 'main_business', 255, '主营业务');
         $contact = $this->optionalText($data, 'contact_person', 255, '联系人');
         $phone = $this->optionalText($data, 'phone_number', 100, '联系电话');
         $address = $this->optionalText($data, 'address', 20000, '地址');
-        $country = $this->optionalText($data, 'country_code', 2, '国家代码');
+        $country = $this->optionalText($data, 'country_code', 2, '国家 / 地区');
         if ($country !== null) {
             $country = strtoupper($country);
             if (!preg_match('/^[A-Z]{2}$/', $country)) {
-                throw new HttpException('国家代码须为两位 ISO 格式。', 422);
+                throw new HttpException('国家 / 地区须为两位 ISO 代码。', 422);
             }
+            // 页面上是下拉选择，服务端同步校验，避免绕过界面写入目录外的代码。
+            if (!CountryCatalog::has($country)) {
+                throw new HttpException('国家 / 地区不在可选目录内。', 422);
+            }
+        } elseif ($id === null) {
+            $country = CountryCatalog::DEFAULT_CODE;
         }
         $url = $this->optionalUrl($data, 'website_url', '供应商网站');
         if ($id === null) {
             $stmt = $this->db->prepare(
                 'INSERT INTO Suppliers
-                    (supplier_name, contact_person, phone_number, address, country_code, website_url)
-                 VALUES (:name, :contact, :phone, :address, :country, :url)'
+                    (supplier_name, main_business, contact_person, phone_number, address, country_code, website_url)
+                 VALUES (:name, :main_business, :contact, :phone, :address, :country, :url)'
             );
         } else {
             $this->requireExists('Suppliers', 'supplier_id', $id, '供应商');
             $stmt = $this->db->prepare(
-                'UPDATE Suppliers SET supplier_name = :name, contact_person = :contact,
+                'UPDATE Suppliers SET supplier_name = :name, main_business = :main_business,
+                    contact_person = :contact,
                     phone_number = :phone, address = :address, country_code = :country, website_url = :url
                  WHERE supplier_id = :id'
             );
         }
         $params = [
             'name' => $name,
+            'main_business' => $mainBusiness,
             'contact' => $contact,
             'phone' => $phone,
             'address' => $address,

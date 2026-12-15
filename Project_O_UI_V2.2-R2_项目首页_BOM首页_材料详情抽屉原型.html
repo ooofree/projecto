@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Project O V2.2-R2 项目首页、BOM首页与材料详情抽屉原型</title>
+<style>
+:root{--brand:#5267d8;--brand-soft:#eef1ff;--ink:#202635;--muted:#70798a;--line:#e7eaf0;--bg:#f5f6f8;--green:#16845b;--amber:#aa741c;--red:#b84a4a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:14px/1.5 Arial,"Microsoft YaHei",sans-serif;color:var(--ink)}
+.top{height:58px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 22px;gap:23px;position:sticky;top:0;z-index:5}.logo{font-weight:800;font-size:17px}.logo b{color:var(--brand)}.project{padding:7px 12px;border:1px solid var(--line);border-radius:7px;color:#505a6b}.right{margin-left:auto;color:var(--muted)}.shell{display:flex;min-height:calc(100vh - 58px)}aside{width:230px;background:white;border-right:1px solid var(--line);padding:16px 12px;flex-shrink:0}.cap{font-size:11px;color:#9aa1ad;font-weight:700;padding:12px 10px 5px}.nav{padding:9px 11px;border-radius:7px;color:#626b7b;cursor:pointer}.nav.active{background:var(--brand-soft);color:var(--brand);font-weight:650}main{max-width:1500px;width:100%;margin:auto;padding:25px 28px}.crumb{font-size:12px;color:#8b93a1;margin-bottom:7px}.head{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:19px}h1{font-size:23px;margin:0 0 5px}.sub{font-size:12px;color:var(--muted)}button{font:inherit;border:1px solid var(--line);background:white;border-radius:7px;padding:8px 12px;cursor:pointer;color:var(--ink)}button.primary{background:var(--brand);border-color:var(--brand);color:white}.panel{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px}.grid{display:grid;gap:14px}.stats{grid-template-columns:repeat(4,1fr);margin-bottom:14px}.stat label{font-size:12px;color:var(--muted)}.stat strong{display:block;font-size:25px;margin:7px 0}.tag{display:inline-block;padding:3px 7px;font-size:11px;border-radius:5px;background:#eef1ff;color:#5267c4}.tag.green{background:#e8f6ef;color:#16845b}.tag.amber{background:#fff4df;color:#a66c16}.tag.red{background:#ffeded;color:#b34444}.two{grid-template-columns:1.45fr 1fr}.three{grid-template-columns:repeat(3,1fr)}.title{font-weight:700;margin:0 0 13px}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #eef0f3}.row:last-child{border:0}.muted{color:var(--muted);font-size:12px}.progress{height:9px;background:#edf0f4;border-radius:20px;overflow:hidden;margin:7px 0 14px}.progress span{height:100%;display:block;background:var(--brand);border-radius:20px}.progress.green span{background:#26936b}.notice{background:#f5f6ff;border:1px solid #e5e9ff;border-radius:8px;padding:11px;color:#5967a8;font-size:12px}.task{padding:12px 0;border-bottom:1px solid #eef0f3}.task:last-child{border:0}.task strong{display:block;margin-bottom:3px}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{padding:12px;text-align:left;border-bottom:1px solid #eef0f3;font-size:12px}th{color:#7d8795;background:#fafbfc;font-size:11px}.matname{color:#4055c0;text-decoration:none;font-weight:650;cursor:pointer}.matname:hover{text-decoration:underline}.filter{display:flex;gap:8px;flex-wrap:wrap;margin:13px 0}.filter input,.filter select{padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:#fff}.existing-ui-note{border:1px dashed #cfd5e0;background:#fbfcfe;border-radius:8px;padding:12px;color:#586274;font-size:12px;margin-bottom:12px}.drawer{position:fixed;top:58px;right:0;bottom:0;width:min(430px,94vw);background:white;border-left:1px solid var(--line);box-shadow:-12px 0 32px #18223820;z-index:10;padding:22px;overflow:auto;transform:translateX(105%);transition:transform .24s ease}.drawer.open{transform:translateX(0)}.overlay{display:none;position:fixed;inset:58px 0 0;background:#11182755;z-index:9}.overlay.open{display:block}.close{float:right;border:0;background:transparent;font-size:20px}.field{padding:11px 0;border-bottom:1px solid #eef0f3}.field label{display:block;font-size:11px;color:#929aa7;margin-bottom:4px}.field strong{font-size:13px}.tabs{display:flex;gap:18px;border-bottom:1px solid var(--line);margin:16px 0}.tabs button{border:0;border-radius:0;background:none;color:#7c8593;padding:8px 0}.tabs button.active{color:var(--brand);border-bottom:2px solid var(--brand)}.hidden{display:none}.scope{position:fixed;bottom:12px;right:14px;background:white;border:1px solid var(--line);border-radius:6px;padding:6px 10px;color:#8992a0;font-size:11px;z-index:6}
+@media(max-width:950px){main{padding:18px}.two{grid-template-columns:1fr}.three{grid-template-columns:1fr 1fr}}@media(max-width:700px){aside{display:none}main{padding:15px 11px}.stats{grid-template-columns:repeat(2,1fr)}.head{display:block}.head button{margin-top:10px}.three{grid-template-columns:1fr}.right{display:none}}
+</style></head><body>
+<header class="top"><div class="logo">PROJECT <b>O</b></div><div class="project">⌂　当前项目：示例装修项目　⌄</div><div class="right">全局搜索　　最近访问　　账户</div></header>
+<div class="shell"><aside>
+<div class="cap">项目管理</div><div class="nav active" onclick="show('home',this)">▦　项目首页</div><div class="nav">▤　项目空间</div><div class="nav">☷　招标清单</div>
+<div class="cap">材料管理</div><div class="nav" onclick="show('material',this)">▧　材料管理</div><div class="nav">◇　样品跟踪</div><div class="nav">▣　辅材目录</div>
+<div class="cap">供应链管理</div><div class="nav">供应商 / 品牌 / 报价</div><div class="cap">BOM 与成本管理</div><div class="nav" onclick="show('bomhome',this)">▦　BOM 首页 <span class="tag" style="margin-left:6px">新增</span></div><div class="nav">▤　BOM 组价 / 测算 / 成本（原页面）</div><div class="cap">工程协同</div><div class="nav">文档 / 问题 / RFI</div><div class="cap">施工管理</div><div class="nav">工程消项 / 每日劳务</div><div class="cap">基础设置</div><div class="nav">系统设置</div>
+</aside><main>
+<section id="home">
+<div class="crumb">项目管理 / 项目首页</div><div class="head"><div><h1>项目驾驶舱</h1><div class="sub">当前项目整体状态、关键进度与待处理事项　<span class="tag green">施工中 · 示例状态</span></div></div><button class="primary">进入项目工作区 →</button></div>
+<div class="grid stats">
+<div class="panel stat"><label>工程验收进度</label><strong>68.4%</strong><span class="tag green">按已验收工程量加权</span></div>
+<div class="panel stat"><label>计划应完成点</label><strong>72.0%</strong><span class="tag amber">偏差 -3.6 个百分点</span></div>
+<div class="panel stat"><label>待处理事项</label><strong>12</strong><span class="muted">示例：跨模块待办数量</span></div>
+<div class="panel stat"><label>问题 / RFI 待回复</label><strong>8</strong><span class="tag red">示例：含 2 项超期</span></div>
+</div>
+<div class="grid two">
+<div class="grid">
+<div class="panel"><div class="title">项目进度与计划对比 <span class="muted">· 示例数据</span></div>
+<div class="row"><span>已验收工程量</span><strong>68.4%</strong></div><div class="progress green"><span style="width:68.4%"></span></div>
+<div class="row"><span>计划应完成点</span><strong>72.0%</strong></div><div class="progress"><span style="width:72%"></span></div>
+<div class="notice">进度差异应以当前项目计划与工程消项真实数据计算；无计划数据时显示“尚未配置”，不自行推算。</div>
+</div>
+<div class="panel"><div class="title">项目业务健康度</div><div class="grid three">
+<div><div class="muted">材料主档</div><h2>126</h2><span class="tag green">示例：数据可用</span></div>
+<div><div class="muted">招标清单</div><h2>84</h2><span class="tag amber">6 项待关联</span></div>
+<div><div class="muted">BOM 组价</div><h2>61/84</h2><span class="tag amber">23 项待处理</span></div>
+</div><div class="row"><span>实际成本数据</span><span class="tag amber">部分数据未接入</span></div><div class="row"><span>工程协同待办</span><span class="tag red">8 项待回复</span></div></div>
+</div>
+<div class="grid">
+<div class="panel"><div class="title">优先处理事项</div>
+<div class="task"><strong>消项事项待验收 <span class="tag amber">12 项</span></strong><div class="muted">进入工程消项，核对申报量与已验收量。</div></div>
+<div class="task"><strong>RFI 待回复 <span class="tag red">2 项超期</span></strong><div class="muted">进入工程协同，跟进待回复记录。</div></div>
+<div class="task"><strong>招标清单材料关联 <span class="tag amber">6 项</span></strong><div class="muted">进入招标清单，完善父材料关联。</div></div>
+<div class="task"><strong>BOM 组价未完成 <span class="tag amber">23 项</span></strong><div class="muted">进入 BOM 与成本，继续完成组价。</div></div>
+</div>
+<div class="panel"><div class="title">成本数据完整性</div><div class="row"><span>招标收入</span><b>按现有清单口径</b></div><div class="row"><span>BOM 目标成本</span><b>按已组价范围</b></div><div class="row"><span>施工实耗</span><b class="muted">视当前台账数据</b></div><div class="row"><span>财务实付</span><span class="tag amber">未接入时明确标注</span></div><div class="muted" style="margin-top:9px">三层成本必须分开呈现，不得重复相加。以上状态均为原型示意。</div></div>
+</div></div>
+<div class="panel" style="margin-top:14px"><div class="title">最近项目动态 <span class="muted">· 仅在系统存在真实动态数据源时启用</span></div><div class="row"><span>工程消项验收记录更新</span><span class="muted">来源模块 · 时间以真实记录为准</span></div><div class="row"><span>材料样品状态变化</span><span class="muted">来源模块 · 时间以真实记录为准</span></div><div class="muted">如果当前系统没有统一活动记录，本区应隐藏，不得使用模拟动态。</div></div>
+</section>
+<section id="bomhome" class="hidden">
+<div class="crumb">BOM 与成本管理 / BOM 首页</div><div class="head"><div><h1>BOM 首页</h1><div class="sub">当前项目 BOM 组价进度、成本结构与待处理事项总览 <span class="tag">新增总览入口</span></div></div><div><button onclick="show('material',null)">查看材料</button> <button class="primary">进入 BOM 组价 →</button></div></div>
+<div class="grid stats">
+<div class="panel stat"><label>招标收入</label><strong>¥ 1.86M</strong><span class="muted">甲方清单收入口径 · 示例数据</span></div>
+<div class="panel stat"><label>目标成本（BOM）</label><strong>¥ 1.29M</strong><span class="muted">已组价范围 · 示例数据</span></div>
+<div class="panel stat"><label>施工实耗</label><strong>部分记录</strong><span class="tag amber">数据来源不完整</span></div>
+<div class="panel stat"><label>财务实付</label><strong>未接入</strong><span class="tag red">当前无支付数据源</span></div>
+</div>
+<div class="grid two">
+<div class="grid">
+<div class="panel"><div class="title">BOM 组价进度 <span class="muted">· 示例数据</span></div>
+<div class="row"><span>已确认组价</span><b>61 / 84 项　72.6%</b></div><div class="progress green"><span style="width:72.6%"></span></div>
+<div class="row"><span>草稿 / 待确认</span><b>8 项</b></div><div class="row"><span>尚未组价</span><b>15 项</b></div>
+<div class="notice">实际实现应以当前系统真实组价状态和清单关联数据为准；“已关联材料”不能等同于“已完成组价”。</div></div>
+<div class="panel"><div class="title">材料成本汇总摘要</div><div class="tablewrap"><table><tr><th>材料 / 清单项</th><th>清单收入</th><th>目标成本</th><th>实际成本</th><th>状态</th></tr><tr><td>轻钢龙骨隔墙系统</td><td>¥128,000</td><td>¥86,400</td><td class="muted">未知</td><td><span class="tag amber">实际数据缺失</span></td></tr><tr><td>玻璃门定制产品</td><td>¥96,000</td><td>¥62,300</td><td class="muted">未知</td><td><span class="tag amber">实际数据缺失</span></td></tr><tr><td>LED 屏钢架</td><td>¥74,000</td><td>¥48,500</td><td>¥51,200</td><td><span class="tag green">有费用记录</span></td></tr></table></div><div class="row"><span class="muted">完整材料成本明细</span><a href="#" class="matname">进入材料成本汇总 →</a></div></div>
+</div>
+<div class="grid">
+<div class="panel"><div class="title">成本数据完整性</div><div class="row"><span>招标清单收入</span><span class="tag green">可用</span></div><div class="row"><span>BOM 目标成本</span><span class="tag green">部分可用</span></div><div class="row"><span>施工实耗</span><span class="tag amber">部分记录</span></div><div class="row"><span>财务实付</span><span class="tag red">未接入</span></div><div class="notice" style="margin-top:12px">招标收入、目标成本、施工实耗和财务实付是不同层级，必须并列分析，不重复相加。</div></div>
+<div class="panel"><div class="title">待处理事项</div><div class="task"><strong>招标清单父材料待关联 <span class="tag amber">6 项</span></strong><div class="muted">进入招标清单处理材料关联。</div></div><div class="task"><strong>BOM 尚未组价 <span class="tag amber">15 项</span></strong><div class="muted">进入现有 BOM 组价页面。</div></div><div class="task"><strong>组价待确认 <span class="tag amber">8 项</span></strong><div class="muted">检查草稿并完成确认。</div></div></div>
+</div></div>
+<div class="panel" style="margin-top:14px"><div class="title">BOM 与成本业务入口</div><div class="grid three"><div class="field"><b>BOM 组价</b><div class="muted">维护父材料资源组成和组价确认</div><p><button>进入现有页面 →</button></p></div><div class="field"><b>材料测算</b><div class="muted">按空间与数量开展材料测算</div><p><button>进入现有页面 →</button></p></div><div class="field"><b>材料成本汇总</b><div class="muted">查看清单收入、目标成本及实际成本</div><p><button>进入现有页面 →</button></p></div><div class="field"><b>实际费用</b><div class="muted">维护当前手工费用台账</div><p><button>进入现有页面 →</button></p></div><div class="field"><b>子材料数量汇总</b><div class="muted">查看按组成系数拆解的数量</div><p><button>进入现有页面 →</button></p></div><div class="field"><b>共享资源目录</b><div class="muted">查看人工、机械、加工等资源</div><p><button>进入现有页面 →</button></p></div></div><div class="muted">以上按钮在正式实现时绑定到当前真实路由和权限；示例原型不执行导航。</div></div>
+</section>
+<section id="material" class="hidden">
+<div class="crumb">材料管理 / 当前项目材料</div><div class="head"><div><h1>材料管理</h1><div class="sub">本页主体与输入界面沿用当前系统，不在 V2.2 中重排</div></div></div>
+<div class="existing-ui-note"><b>原有界面保护区：</b> 以下仅示意当前材料页上增加“名称点击”交互。真实实施时必须直接保留当前系统页面的分类、筛选、表格、工具栏、录入表单、字段顺序、按钮位置和连续录入行为；本原型不定义其改版。</div>
+<div class="panel">
+<div class="filter"><input placeholder="沿用当前系统的材料搜索框"><select><option>沿用当前分类筛选</option></select><button>沿用当前操作</button></div>
+<div class="tablewrap"><table><thead><tr><th>材料名称（唯一新增点击入口）</th><th>规格型号</th><th>单位</th><th>分类</th><th>操作</th></tr></thead><tbody>
+<tr><td><a class="matname" onclick="openDrawer('玻璃门定制产品')">玻璃门定制产品 ↗</a></td><td>定制成品</td><td>樘</td><td>定制产品</td><td>沿用原操作</td></tr>
+<tr><td><a class="matname" onclick="openDrawer('12mm钢化玻璃')">12mm钢化玻璃 ↗</a></td><td>超白 / 磨边</td><td>㎡</td><td>玻璃</td><td>沿用原操作</td></tr>
+<tr><td><a class="matname" onclick="openDrawer('不锈钢拉手')">不锈钢拉手 ↗</a></td><td>拉丝不锈钢</td><td>套</td><td>五金</td><td>沿用原操作</td></tr>
+</tbody></table></div>
+</div>
+<div class="panel" style="margin-top:13px"><div class="title">现有材料录入界面（保持原样）</div><div class="muted">真实页面的表单区域、字段顺序、展开/折叠状态、编码规则、分类/单位沿用、回车连续录入和保存反馈均不变。本原型不模拟或重排真实表单。</div></div>
+</section>
+</main></div>
+<div class="overlay" id="overlay" onclick="closeDrawer()"></div><aside class="drawer" id="drawer">
+<button class="close" onclick="closeDrawer()" aria-label="关闭详情">×</button><div class="crumb">材料管理 / 材料详情</div><h2 id="drawerTitle" style="font-size:20px;margin:10px 0 4px">材料详情</h2><div class="muted">右侧滑入 · 不离开当前页面</div>
+<div class="tabs"><button class="active" onclick="tab(this,'base')">基本信息</button><button onclick="tab(this,'relations')">组成关系</button><button onclick="tab(this,'records')">关联记录</button></div>
+<div id="base"><div class="field"><label>材料编码</label><strong>MAT-0018（示例）</strong></div><div class="field"><label>材料名称</label><strong id="fieldName">玻璃门定制产品</strong></div><div class="field"><label>规格型号 / 单位</label><strong>按当前材料主档已有字段展示</strong></div><div class="field"><label>材料角色</label><strong>定制父项 · 由现有组成关系派生</strong></div><div class="field"><label>送样要求</label><strong>父项免送样；子材料按现有规则处理</strong></div></div>
+<div id="relations" class="hidden"><div class="field"><label>组成关系</label><strong>仅展示当前系统已有父子材料和系数</strong></div><div class="field"><label>关系数据</label><strong>如无组成关系，显示“暂无组成关系”</strong></div></div>
+<div id="records" class="hidden"><div class="field"><label>样品记录</label><strong>展示当前用户有权查看的现有样品记录</strong></div><div class="field"><label>供应链 / BOM 引用</label><strong>仅展示现有可查询关联，不制造新关系</strong></div></div>
+<div class="notice" style="margin-top:15px">抽屉默认只读。实际数据按当前用户权限读取；无记录、无权限或未接入应分别说明。</div>
+</aside><div class="scope">V2.2-R2 · 项目首页 + BOM 首页 + 材料详情抽屉</div>
+<script>
+function show(id,el){['home','material','bomhome'].forEach(x=>document.getElementById(x).classList.toggle('hidden',x!==id));document.querySelectorAll('aside .nav').forEach(n=>n.classList.remove('active'));if(el)el.classList.add('active')}
+function openDrawer(name){document.getElementById('drawerTitle').textContent=name;document.getElementById('fieldName').textContent=name;document.getElementById('drawer').classList.add('open');document.getElementById('overlay').classList.add('open')}
+function closeDrawer(){document.getElementById('drawer').classList.remove('open');document.getElementById('overlay').classList.remove('open')}
+function tab(btn,id){['base','relations','records'].forEach(x=>document.getElementById(x).classList.toggle('hidden',x!==id));document.querySelectorAll('.tabs button').forEach(x=>x.classList.remove('active'));btn.classList.add('active')}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawer()});
+</script></body></html>

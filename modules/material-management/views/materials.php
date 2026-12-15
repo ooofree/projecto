@@ -243,7 +243,9 @@ foreach ($materials as $material) {
                         data-nature="<?= $escape($nature) ?>">
                         <td class="material-cell-code"><span class="report-code"><?= $escape($material['material_code'] ?: '—') ?></span></td>
                         <td class="material-cell-main">
-                            <span class="material-primary"><?= $escape($material['material_name']) ?></span>
+                            <button type="button" class="material-primary material-detail-trigger"
+                                    data-material-detail="<?= (int) $material['material_id'] ?>"
+                                    aria-haspopup="dialog" title="查看材料详情"><?= $escape($material['material_name']) ?></button>
                             <span class="material-mobile-meta"><?= $escape($material['material_code'] ?: '—') ?> · <?= $escape($material['category_name'] ?? '未分类') ?> · <?= $escape($material['unit']) ?></span>
                             <?php if (trim((string) ($material['specifications'] ?? '')) !== ''): ?>
                                 <span class="material-secondary"><?= $escape($material['specifications']) ?></span>
@@ -607,5 +609,19 @@ foreach ($materials as $material) {
     <?php endforeach; ?>
     </div>
 <?php endif; ?>
+
+<div class="material-drawer" id="material-drawer" hidden>
+    <div class="material-drawer__backdrop" data-material-drawer-close></div>
+    <aside class="material-drawer__panel" role="dialog" aria-modal="true"
+           aria-label="材料详情" tabindex="-1">
+        <div class="material-drawer__toolbar">
+            <span class="material-drawer__eyebrow">材料详情</span>
+            <button type="button" class="material-drawer__close" data-material-drawer-close>关闭 ✕</button>
+        </div>
+        <div class="material-drawer__body" data-material-drawer-body>
+            <p class="drawer-empty">加载中…</p>
+        </div>
+    </aside>
+</div>
 
 <?php $content = ob_get_clean(); require dirname(__DIR__, 3) . '/views/layout.php'; ?>

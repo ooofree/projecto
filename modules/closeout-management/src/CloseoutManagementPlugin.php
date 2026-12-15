@@ -7,6 +7,7 @@ use ProjectO\HttpException;
 use ProjectO\Plugin\PluginContext;
 use ProjectO\Plugin\PluginInterface;
 use ProjectO\Plugin\PluginResponse;
+use ProjectO\Plugin\ProjectHomeSummaryProvider;
 use ProjectO\Plugin\ProjectProgressProvider;
 use ProjectO\Plugin\SidebarNavigationProvider;
 use ProjectO\Storage\ObjectStorageInterface;
@@ -23,7 +24,7 @@ use Throwable;
  * CloseoutService. The BOM is a read-only source: this module never writes
  * Materials / Material_Compositions.
  */
-final class CloseoutManagementPlugin implements PluginInterface, SidebarNavigationProvider, ProjectProgressProvider
+final class CloseoutManagementPlugin implements PluginInterface, SidebarNavigationProvider, ProjectProgressProvider, ProjectHomeSummaryProvider
 {
     private CloseoutService $closeouts;
     private CloseoutImageService $images;
@@ -100,6 +101,75 @@ final class CloseoutManagementPlugin implements PluginInterface, SidebarNavigati
         }
 
         return $this->closeouts->projectProgress();
+    }
+
+    /**
+     * V2.2 project cockpit: only actionable closeout numbers, from the same
+     * statistics() the workspace already shows. Item counts only — the
+     * quantity-weighted rate stays on the progress card so the two yardsticks
+     * are never mixed in one figure.
+     *
+     * @return array{metrics: list<array<string,mixed>>, tasks: list<array<string,mixed>>}
+     */
+    public function projectHomeSummary(int $projectId): array
+    {
+        if (!$this->can('view_closeouts')) {
+            return [];
+        }
+
+        $stats = $this->closeouts->statistics($projectId);
+        $counts = is_array($stats['counts'] ?? null) ? $stats['counts'] : [];
+        $pendingAccept = (int) ($counts['pending_accept'] ?? 0);
+        $overdue = (int) ($stats['overdue'] ?? 0);
+        $open = (int) ($counts['pending'] ?? 0) + (int) ($counts['ongoing'] ?? 0);
+
+        $metrics = [];
+        $tasks = [];
+
+        if ($pendingAccept > 0) {
+            $metrics[] = [
+                'key' => 'closeout_accept',
+                'label' => '消项待验收',
+                'value' => (string) $pendingAccept,
+                'note' => $overdue > 0 ? '含超期 ' . $overdue . ' 项' : '已申报工程量待验收',
+                'tone' => $overdue > 0 ? 'warn' : 'neutral',
+                'page' => 'closeouts',
+            ];
+            $tasks[] = [
+                'key' => 'closeout_accept',
+                'title' => '消项事项待验收',
+                'count' => $pendingAccept,
+                'note' => $overdue > 0
+                    ? '其中 ' . $overdue . ' 项已超计划日期；进入工程消项核对申报量与已验收量。'
+                    : '进入工程消项核对申报量与已验收量。',
+                'tone' => $overdue > 0 ? 'danger' : 'warn',
+                'page' => 'closeouts',
+            ];
+        }
+
+        if ($overdue > 0) {
+            $tasks[] = [
+                'key' => 'closeout_overdue',
+                'title' => '消项事项已超计划日期',
+                'count' => $overdue,
+                'note' => '进入工程消项跟进处理；超期以计划完成日期判定。',
+                'tone' => 'danger',
+                'page' => 'closeouts',
+            ];
+        }
+
+        if ($open > 0) {
+            $tasks[] = [
+                'key' => 'closeout_open',
+                'title' => '消项事项进行中',
+                'count' => $open,
+                'note' => '尚未申报验收；进入工程消项查看施工进展。',
+                'tone' => 'neutral',
+                'page' => 'closeouts',
+            ];
+        }
+
+        return ['metrics' => $metrics, 'tasks' => $tasks];
     }
 
     // ------------------------------------------------------------------ GET

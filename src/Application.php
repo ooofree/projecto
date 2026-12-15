@@ -368,6 +368,17 @@ final class Application
             $currentProject = (new ProjectContext($this->db))->current();
         }
         extract($viewData, EXTR_SKIP);
+        // V2.2 project cockpit: the home page asks for its cross-module figures
+        // under the explicit projectOverview flag, so no other page pays for the
+        // aggregate queries. Providers already applied their permission gates.
+        $projectHomeSummary = ['metrics' => [], 'tasks' => [], 'costs' => []];
+        if (
+            isset($_SESSION['user_id'])
+            && ($viewData['projectOverview'] ?? false) === true
+            && is_array($currentProject ?? null)
+        ) {
+            $projectHomeSummary = $this->plugins->projectHomeSummary((int) $currentProject['project_id']);
+        }
         $viewPath = $isAbsolutePath ? $view : dirname(__DIR__) . '/views/' . $view . '.php';
         if (!is_file($viewPath)) {
             throw new HttpException('页面模板不存在。', 500);

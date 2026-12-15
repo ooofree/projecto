@@ -2,6 +2,7 @@
 // 本插件导航与权限门控由 BomCostingPlugin 提供；共享 partial 只渲染结构。
 $navItems = [];
 foreach ([
+    ['home', 'bom-home', 'BOM 首页'],
     ['costings', 'costings', 'BOM 组价'],
     ['prices', 'cost-prices', '成本价'],
     ['catalog', 'cost-catalog', '资源目录'],

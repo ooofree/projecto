@@ -11,6 +11,7 @@ use ProjectO\HttpException;
 use ProjectO\Plugin\PluginContext;
 use ProjectO\Plugin\PluginInterface;
 use ProjectO\Plugin\PluginResponse;
+use ProjectO\Plugin\ProjectHomeSummaryProvider;
 use ProjectO\Plugin\SidebarNavigationProvider;
 use ProjectO\Storage\ImageUpload;
 use ProjectO\Storage\ObjectStorageInterface;
@@ -18,7 +19,7 @@ use ProjectO\Storage\R2ObjectStorage;
 use ProjectO\Support;
 use Throwable;
 
-final class MaterialManagementPlugin implements PluginInterface, SidebarNavigationProvider
+final class MaterialManagementPlugin implements PluginInterface, SidebarNavigationProvider, ProjectHomeSummaryProvider
 {
     private const UNIFIED_AUXILIARY_MIGRATION = 'bom.costing/202612140002_unify_auxiliary_catalog.sql';
 
@@ -46,6 +47,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
     {
         return match ($handler) {
             'materials' => $this->materialsIndex(),
+            'material.detail' => $this->materialDetail($input),
             'brands' => $this->brandsIndex(),
             'auxiliaries' => $this->auxiliariesIndex(),
             'suppliers' => $this->suppliersIndex(),
@@ -99,6 +101,126 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         };
     }
 
+    /**
+     * V2.2 project cockpit: material-catalogue size, sample follow-up and the
+     * tender-list material linking gap. Every figure is a read-only aggregate
+     * over this module's own tables; nothing is inferred from names or keywords.
+     *
+     * "已关联" is never reported as "已组价" — the BOM module owns that number.
+     *
+     * @return array{metrics: list<array<string,mixed>>, tasks: list<array<string,mixed>>}
+     */
+    public function projectHomeSummary(int $projectId): array
+    {
+        if (!Support::hasPermission($this->context->db, 'view_materials')) {
+            return [];
+        }
+
+        $metrics = [];
+        $tasks = [];
+
+        $countStatement = $this->context->db->prepare(
+            'SELECT COUNT(*) FROM Materials WHERE project_id = :project_id'
+        );
+        $countStatement->execute(['project_id' => $projectId]);
+        $materialCount = (int) $countStatement->fetchColumn();
+        $metrics[] = [
+            'key' => 'material_total',
+            'label' => '材料条目',
+            'value' => (string) $materialCount,
+            'note' => '当前项目材料主档',
+            'tone' => 'neutral',
+            'page' => 'materials',
+        ];
+
+        if (Support::hasPermission($this->context->db, 'view_material_samples')) {
+            $sampleStatement = $this->context->db->prepare(
+                "SELECT COUNT(*) FROM Material_Samples s
+                 WHERE s.project_id = :project_id
+                   AND s.archived_at IS NULL
+                   AND (s.owner_approval_status = 'pending'
+                        OR s.sent_status = 'not_sent'
+                        OR s.document_status = 'pending_submission')"
+            );
+            $sampleStatement->execute(['project_id' => $projectId]);
+            $samplePending = (int) $sampleStatement->fetchColumn();
+            $metrics[] = [
+                'key' => 'sample_pending',
+                'label' => '样品待处理',
+                'value' => (string) $samplePending,
+                'note' => '未归档且待提交/未送/待审批',
+                'tone' => $samplePending > 0 ? 'warn' : 'ok',
+                'page' => 'samples',
+            ];
+            if ($samplePending > 0) {
+                $tasks[] = [
+                    'key' => 'sample_pending',
+                    'title' => '材料样品待处理',
+                    'count' => $samplePending,
+                    'note' => '进入样品跟踪，处理待提交、未送样或待审批的记录。',
+                    'tone' => 'warn',
+                    'page' => 'samples',
+                ];
+            }
+        }
+
+        if (Support::hasPermission($this->context->db, 'view_tenders')) {
+            $coverage = $this->tenderBoq->materialCoverage($projectId);
+            $unlinked = max(0, (int) $coverage['all_items'] - (int) $coverage['linked_items']);
+            $metrics[] = [
+                'key' => 'boq_linked',
+                'label' => '清单材料关联',
+                'value' => (int) $coverage['linked_items'] . ' / ' . (int) $coverage['all_items'],
+                'note' => '按清单项计；已关联不等于已组价',
+                'tone' => $unlinked > 0 ? 'warn' : 'ok',
+                'page' => 'tender-list',
+            ];
+            if ($unlinked > 0) {
+                $tasks[] = [
+                    'key' => 'boq_unlinked',
+                    'title' => '招标清单父材料待关联',
+                    'count' => $unlinked,
+                    'note' => '进入招标清单，逐项挂接父材料后才能在 BOM 中组价。',
+                    'tone' => 'warn',
+                    'page' => 'tender-list',
+                ];
+            }
+        }
+
+        return ['metrics' => $metrics, 'tasks' => $tasks];
+    }
+
+    /**
+     * V2.2 material detail drawer: a read-only HTML fragment for one material of
+     * the current project. It is not a page and has no edit affordance — every
+     * action stays in the catalogue, so opening the drawer never changes the
+     * list, the filters or the scroll position.
+     */
+    private function materialDetail(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_materials');
+        Support::requirePermission($this->context->db, 'view_projects');
+        $project = $this->context->requireCurrentProject();
+        $materialId = (int) ($input['id'] ?? 0);
+        if ($materialId < 1) {
+            throw new HttpException('材料不存在或不属于当前项目。', 404);
+        }
+
+        $detail = (new MaterialDetailService($this->context->db))
+            ->detail((int) $project['project_id'], $materialId);
+        if ($detail === null) {
+            throw new HttpException('材料不存在或不属于当前项目。', 404);
+        }
+
+        $escape = static fn (?string $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+        $money = static fn (float $value): string => number_format($value, 2, '.', ',');
+        ob_start();
+        require __DIR__ . '/../views/_material-detail.php';
+        $body = (string) ob_get_clean();
+
+        return PluginResponse::raw($body, 'text/html; charset=utf-8');
+    }
+
     private function materialsIndex(): PluginResponse
     {
         Support::requirePermission($this->context->db, 'view_materials');
@@ -118,6 +240,9 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'title' => '材料管理',
             'currentProject' => $project,
             'data' => $materialData,
+            // V2.2 read-only detail drawer: the fragment is fetched per material
+            // so the catalogue HTML stays the same size and filters keep working.
+            'pageScripts' => [['module' => 'material.management', 'file' => 'material-drawer.js', 'version' => '1']],
             'compositionsByParent' => $compositionsByParent,
             // 「CP-子项编码」建议：集成件父项默认沿用子件自身编码，可自定义或留空。
             'assemblyCodeSuggestions' => $this->catalog->assemblyCodeSuggestions($projectId, $materialData['materials']),
@@ -147,6 +272,9 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'title' => '共享辅材目录',
             'auxiliaries' => $this->catalog->auxiliaryData(),
             'canEdit' => Support::hasPermission($this->context->db, 'manage_auxiliary_catalog'),
+            'moduleAssetVersions' => [
+                'auxiliaries.js' => $this->context->assetVersion('material.management', 'auxiliaries.js'),
+            ],
             'nav' => $this->nav(),
         ]);
     }
@@ -158,6 +286,12 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         return $this->context->view('suppliers.php', [
             'title' => '供应商管理',
             'suppliers' => $data['suppliers'],
+            // Read-only aggregates for the directory cards: how many supplier
+            // materials and brands each supplier already covers.
+            'supplierMaterials' => $data['supplierMaterials'],
+            'brands' => $data['brands'],
+            // V2.2 directory: local search/country filter only, no extra requests.
+            'pageScripts' => [['module' => 'material.management', 'file' => 'suppliers.js', 'version' => '1']],
             'canEdit' => Support::hasPermission($this->context->db, 'edit_suppliers'),
             'nav' => $this->nav(),
         ]);
@@ -990,6 +1124,13 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
                 . ', unit=' . (string) ($input['unit'] ?? '') . '.'
         );
         Support::flash('辅材已保存。');
+        // “保存并继续录入”只为连续登记同类辅材：回到列表页并重新打开新增窗口，
+        // 单位沿用刚保存的这一条，避免每次从零开始点选。
+        if (array_key_exists('continue', $input)) {
+            return PluginResponse::redirect(
+                '?page=auxiliary-materials&new=1&unit=' . rawurlencode(trim((string) ($input['unit'] ?? '')))
+            );
+        }
         return PluginResponse::redirect('?page=auxiliary-materials');
     }
 
