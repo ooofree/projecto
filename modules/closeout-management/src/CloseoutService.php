@@ -3122,7 +3122,9 @@ SQL;
             $accepted->execute(['project_id' => $projectId, 'item_id' => $itemId]);
             $maxAccepted = $accepted->fetchColumn();
             if ($maxAccepted !== false && $maxAccepted !== null && $maxAccepted !== '') {
-                $actual = substr((string) $maxAccepted, 0, 10);
+                // accepted_at 存的是 UTC，实际完成日期要按显示时区取日期，
+                // 否则凌晨 0-8 点验收会落到前一天。
+                $actual = Support::formatDateTime((string) $maxAccepted, 'Y-m-d');
             }
         }
 

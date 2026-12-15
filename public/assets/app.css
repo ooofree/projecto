@@ -3489,4 +3489,639 @@ a.cockpit-kpi:focus-visible {
     .supplier-grid { grid-template-columns: minmax(0, 1fr); padding: 12px; }
     .supplier-form-grid { grid-template-columns: minmax(0, 1fr); }
     .supplier-toolbar__add { width: 100%; }
+}/* ---- V2.2 品牌目录（紧凑行式列表 + 本地筛选） ---- */
+
+.brand-heading .muted { max-width: 72ch; margin: 6px 0 0; font-size: .75rem; }
+
+.brand-toolbar { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.brand-toolbar__add { min-height: 33px; padding: 0 12px; font-size: .75rem; }
+
+.brand-summary {
+    margin-left: auto;
+    color: var(--text-tertiary);
+    font-size: .6875rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.brand-create {
+    padding: 14px 16px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-1);
+}
+
+.brand-create__title {
+    margin: 0 0 10px;
+    color: var(--text-primary);
+    font-size: .75rem;
+    font-weight: 700;
+}
+
+.brand-create__actions { display: flex; gap: 8px; margin-top: 10px; }
+
+.brand-form-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.8fr);
+    gap: 9px 12px;
+}
+
+.brand-form-grid label { font-size: .6875rem; }
+
+.brand-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.brand-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 10px 16px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border-subtle);
+    transition: background-color .12s ease;
+}
+
+.brand-row:last-child { border-bottom: 0; }
+.brand-row:hover { background: var(--surface-muted); }
+.brand-row[hidden] { display: none; }
+
+.brand-row__main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.brand-mark {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--chip-border);
+    border-radius: 9px;
+    background: var(--brand-soft);
+    color: var(--brand-strong);
+    font-size: .8125rem;
+    font-weight: 700;
+}
+
+.brand-row[data-tone="2"] .brand-mark { background: var(--status-info-bg); color: var(--status-info-text); }
+.brand-row[data-tone="3"] .brand-mark { background: var(--status-success-bg); color: var(--status-success-text); }
+.brand-row[data-tone="4"] .brand-mark { background: var(--status-purple-bg); color: var(--status-purple-text); }
+.brand-row[data-tone="5"] .brand-mark { background: var(--status-orange-bg); color: var(--status-orange-text); }
+
+.brand-row__id { min-width: 0; flex: 1 1 auto; }
+
+.brand-row__id h3 {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: .8125rem;
+    font-weight: 650;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.brand-row__link {
+    margin: 2px 0 0;
+    font-size: .6875rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.brand-row__link a { color: var(--accent-text); text-decoration: none; }
+.brand-row__link a:hover { text-decoration: underline; }
+
+.brand-row__actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* 展开编辑时表单占满整行，避免被右侧操作列挤窄。 */
+.brand-row:has(.brand-edit[open]) { grid-template-columns: minmax(0, 1fr); }
+.brand-row:has(.brand-edit[open]) .brand-row__actions { justify-content: flex-start; }
+
+.brand-row__actions .inline-form { margin: 0; }
+.brand-row__delete .button { font-size: .6875rem; }
+.brand-row__delete .button[disabled] { opacity: .45; cursor: not-allowed; }
+
+.brand-edit > summary { list-style: none; cursor: pointer; font-size: .6875rem; }
+.brand-edit > summary::-webkit-details-marker { display: none; }
+.brand-edit[open] > summary { color: var(--accent-text); }
+/* 展开后编辑表单独占一行，删除入口顺次落到下一行左侧。 */
+.brand-edit[open] { flex: 1 1 100%; }
+.brand-edit[open] > form { width: 100%; }
+
+.brand-edit__form {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--border-subtle);
+}
+
+.brand-edit__actions { grid-column: 1 / -1; display: flex; gap: 8px; }
+
+@media (max-width: 720px) {
+    .brand-form-grid { grid-template-columns: minmax(0, 1fr); }
+    .brand-row__actions { padding-left: 0; flex-wrap: wrap; }
+    .brand-toolbar__add { width: 100%; }
+    .brand-summary { margin-left: 0; }
+}/* 品牌名作为详情入口：保持标题字重，只在悬浮/聚焦时给出可点击反馈。 */
+.brand-name-btn {
+    appearance: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    border-radius: 4px;
+}
+
+.brand-name-btn:hover { color: var(--accent-text); text-decoration: underline; }
+.brand-name-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.brand-drawer .drawer-facts > div { grid-template-columns: 76px minmax(0, 1fr); }/* 品牌抽屉内的引用表：三列即可，去掉横滚，长名称自然换行。 */
+.brand-drawer__table { min-width: 0; }
+.brand-drawer__table th,
+.brand-drawer__table td { white-space: normal; }
+.brand-drawer__table .record-meta { display: block; margin-top: 2px; }
+/* 抽屉内提示条：保存成功绿色、校验失败红色，都用状态令牌。 */
+.drawer-note {
+    margin: 0;
+    padding: 9px 11px;
+    border-radius: var(--radius-md);
+    background: var(--status-success-bg);
+    color: var(--status-success-text);
+    font-size: .6875rem;
+    line-height: 1.55;
+}
+
+.drawer-note.is-error { background: var(--status-danger-bg); color: var(--status-danger-text); }
+
+/* 抽屉内二级编辑表单：两列紧凑排布，宽字段与操作区占整行。 */
+.drawer-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.drawer-form label { display: flex; flex-direction: column; gap: 5px; font-size: .6875rem; color: var(--text-tertiary); }
+.drawer-form__wide { grid-column: 1 / -1; }
+.drawer-form__actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+
+.brand-drawer__action { width: 58px; text-align: right; }
+.brand-drawer__action .button { white-space: nowrap; }
+
+@media (max-width: 560px) {
+    .drawer-form { grid-template-columns: minmax(0, 1fr); }
+}
+/* ===== 供应商材料目录（V2.2）：一行一条，编辑就地展开 ===== */
+
+.sm-toolbar { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.sm-toolbar__add { min-height: 33px; padding: 0 12px; font-size: .75rem; }
+
+.sm-summary {
+    margin-left: auto;
+    color: var(--text-tertiary);
+    font-size: .6875rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.sm-create {
+    padding: 14px 16px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-1);
+}
+
+.sm-create[hidden],
+.sm-edit__form[hidden],
+.sm-row[hidden],
+[data-sm-empty][hidden] { display: none; }
+
+.sm-create__title {
+    margin: 0 0 10px;
+    color: var(--text-primary);
+    font-size: .75rem;
+    font-weight: 700;
+}
+
+.sm-create__actions { display: flex; gap: 8px; margin-top: 10px; }
+
+/* 三列就够：一行放三个字段，长字段独占整行，录入时视线不用横向跳。 */
+.sm-form-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px 12px;
+}
+
+.sm-form-grid label { font-size: .6875rem; }
+.sm-field { display: flex; flex-direction: column; gap: 5px; }
+.sm-field--wide { grid-column: 1 / -1; }
+
+.sm-table { display: flex; flex-direction: column; }
+
+.sm-head,
+.sm-row__main {
+    display: grid;
+    grid-template-columns: minmax(0, 2.4fr) minmax(0, 1.3fr) minmax(0, 0.9fr) 62px 116px 56px;
+    align-items: center;
+    gap: 12px;
+}
+
+.sm-head {
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-muted);
+    color: var(--text-tertiary);
+    font-size: .625rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+}
+
+.sm-list { margin: 0; padding: 0; list-style: none; }
+
+.sm-row {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border-subtle);
+    transition: background-color .12s ease;
+}
+
+.sm-row:last-child { border-bottom: 0; }
+.sm-row:hover { background: var(--surface-muted); }
+/* 展开编辑时整行改单列，脚注信息跟随字段对齐，不再挤成表格。 */
+.sm-row:has(.sm-edit[open]) { background: var(--surface-1); }
+
+.sm-row__name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sm-row__name strong { font-size: .8125rem; font-weight: 650; color: var(--text-primary); }
+.sm-row__name strong,
+.sm-row__meta { overflow-wrap: anywhere; }
+.sm-row__meta { font-size: .6875rem; }
+
+.sm-row__supplier { font-size: .75rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.sm-row__brand { min-width: 0; }
+
+.sm-chip {
+    display: inline-block;
+    max-width: 100%;
+    padding: 1px 8px;
+    border: 1px solid var(--chip-border);
+    border-radius: 999px;
+    background: var(--surface-muted);
+    color: var(--text-secondary);
+    font-size: .6875rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+}
+
+.sm-row__lead,
+.sm-row__price { font-size: .75rem; font-variant-numeric: tabular-nums; }
+.sm-row__price .muted { font-size: .625rem; }
+.sm-row__action { display: flex; justify-content: flex-end; }
+
+.sm-edit > summary { list-style: none; cursor: pointer; font-size: .6875rem; }
+.sm-edit > summary::-webkit-details-marker { display: none; }
+.sm-edit[open] > summary { color: var(--accent-text); }
+
+.sm-edit__form {
+    margin-top: 10px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--border-subtle);
+}
+
+.sm-edit__actions { grid-column: 1 / -1; display: flex; gap: 8px; }
+
+@media (max-width: 900px) {
+    .sm-head { display: none; }
+    .sm-row { position: relative; }
+
+    /* 窄屏把行拆成两段：材料名独占一行，供应商/品牌/交期/价格依次折行。 */
+    .sm-row__main {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 10px;
+    }
+
+    .sm-row__name { flex: 1 1 100%; padding-right: 52px; }
+    .sm-row__supplier { flex: 1 1 100%; }
+    .sm-row__brand { flex: 0 0 auto; }
+    .sm-row__lead { flex: 0 0 auto; }
+    .sm-row__price { flex: 0 0 auto; margin-left: auto; }
+    .sm-row__action { position: absolute; top: 8px; right: 12px; }
+
+    .sm-form-grid { grid-template-columns: minmax(0, 1fr); }
+    .sm-toolbar__add { width: 100%; }
+    .sm-summary { margin-left: 0; }
+}/* 模板驱动的表单槽位：未展开时不留空白 */
+.sm-create-slot[hidden],
+.sm-edit-slot[hidden] { display: none; }
+/* ===== 共享辅材目录：紧凑行，一行一条 ===== */
+
+.aux-toolbar { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.aux-toolbar__add { min-height: 33px; padding: 0 12px; font-size: .75rem; }
+.aux-toolbar .toolbar-count { margin-left: auto; }
+
+.aux-list { margin: 0; padding: 0; list-style: none; }
+
+.aux-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border-subtle);
+    transition: background-color .12s ease;
+}
+
+.aux-row:last-child { border-bottom: 0; }
+.aux-row:hover { background: var(--surface-muted); }
+.aux-row[hidden] { display: none; }
+
+.aux-row__main {
+    display: flex;
+    align-items: baseline;
+    flex: 1 1 auto;
+    gap: 10px;
+    min-width: 0;
+}
+
+.aux-row__name { font-size: .8125rem; font-weight: 650; color: var(--text-primary); }
+
+.aux-chip {
+    flex: 0 0 auto;
+    padding: 1px 8px;
+    border: 1px solid var(--chip-border);
+    border-radius: 999px;
+    background: var(--surface-muted);
+    color: var(--text-secondary);
+    font-size: .6875rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.aux-row__note {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--text-tertiary);
+    font-size: .6875rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.aux-row__actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.aux-row__actions .inline-form,
+.aux-row__actions form { margin: 0; }
+
+@media (max-width: 900px) {
+    .aux-row { flex-wrap: wrap; }
+    .aux-row__main { flex: 1 1 100%; flex-wrap: wrap; }
+    .aux-row__note { flex: 1 1 100%; white-space: normal; }
+    .aux-row__actions { flex: 1 1 100%; justify-content: flex-end; }
+    .aux-toolbar__add { width: 100%; }
+    .aux-toolbar .toolbar-count { margin-left: 0; }
+}
+
+
+/* ===== 材料报价：按材料分组比价 ===== */
+
+.quote-toolbar { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.quote-toolbar__add { min-height: 33px; padding: 0 12px; font-size: .75rem; }
+
+.quote-summary {
+    margin-left: auto;
+    color: var(--text-tertiary);
+    font-size: .6875rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.quote-create {
+    padding: 14px 16px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-1);
+}
+
+.quote-create__title {
+    margin: 0 0 10px;
+    color: var(--text-primary);
+    font-size: .75rem;
+    font-weight: 700;
+}
+
+.quote-create__actions { display: flex; gap: 8px; margin-top: 10px; }
+
+.quote-form-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px 12px;
+}
+
+.quote-form-grid label { font-size: .6875rem; }
+.quote-field { display: flex; flex-direction: column; gap: 5px; }
+.quote-field--wide { grid-column: span 2; }
+
+.quote-create-slot[hidden],
+.quote-edit-row[hidden],
+.quote-row[hidden],
+.quote-group[hidden],
+[data-quote-empty][hidden] { display: none; }
+
+/* 分组：一个材料一块，组头给出材料口径，组内横向比价 */
+.quote-groups { display: flex; flex-direction: column; }
+
+.quote-group { border-bottom: 1px solid var(--border-subtle); }
+.quote-group:last-child { border-bottom: 0; }
+
+.quote-group__head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    background: var(--surface-muted);
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.quote-group__id { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.quote-group__id .eyebrow { margin: 0; font-size: .625rem; letter-spacing: .04em; }
+.quote-group__id h3 {
+    margin: 0;
+    font-size: .8125rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+.quote-group__add { margin-left: auto; }
+
+.quote-table { width: 100%; border-collapse: collapse; }
+.quote-table thead th {
+    padding: 7px 10px;
+    color: var(--text-tertiary);
+    font-size: .625rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-align: left;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.quote-table tbody td {
+    padding: 8px 10px;
+    font-size: .6875rem;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border-subtle);
+    vertical-align: middle;
+}
+
+.quote-table tbody tr:last-child td { border-bottom: 0; }
+.quote-table .is-numeric { text-align: right; font-variant-numeric: tabular-nums; }
+.quote-table .actions { text-align: right; }
+
+.quote-row:hover td { background: var(--surface-muted); }
+.quote-row__supplier { color: var(--text-primary); font-weight: 600; }
+.quote-row__flag {
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--brand-soft);
+    color: var(--brand-strong);
+    font-size: .5625rem;
+    font-weight: 700;
+}
+
+.quote-row__material .muted { font-size: .625rem; }
+.quote-row__price { font-weight: 650; color: var(--text-primary); }
+.quote-row__price .muted { font-weight: 400; font-size: .625rem; }
+.quote-row__date { font-variant-numeric: tabular-nums; }
+
+.quote-row__action .inline-form,
+.quote-row__action form { margin: 0; }
+
+.quote-edit > summary { list-style: none; cursor: pointer; font-size: .6875rem; }
+.quote-edit > summary::-webkit-details-marker { display: none; }
+.quote-edit[open] > summary { color: var(--accent-text); }
+
+.quote-edit-row > td { padding: 0 10px 12px !important; background: var(--surface-1); }
+
+.quote-edit__form { padding-top: 12px; border-top: 1px dashed var(--border-subtle); }
+.quote-edit__actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.quote-edit__actions [data-quote-delete] { margin-left: auto; color: var(--status-danger-text); }
+
+@media (max-width: 1100px) {
+    .quote-form-grid { grid-template-columns: minmax(0, 1fr); }
+    .quote-field--wide { grid-column: auto; }
+    .quote-toolbar__add { width: 100%; }
+    .quote-summary { margin-left: 0; }
+
+    /* 比价表在窄屏保留表格形态：次要列（税率、版本）先收起，其余列允许换行，
+       表格自身横向可滚动，比把行拆成卡片更好比对。 */
+    .quote-col--optional { display: none; }
+
+    .quote-table thead th,
+    .quote-table tbody td { padding: 7px 8px; font-size: .625rem; }
+    .quote-table tbody td { white-space: normal; overflow-wrap: anywhere; }
+    .quote-row__supplier { padding-right: 0 !important; }
+    .quote-row__action { position: static; }
+    .quote-group__head { flex-wrap: wrap; }
+    .quote-group__add { margin-left: 0; }
+    .quote-edit-row > td { padding: 0 8px 10px !important; }
+}/* 报价编辑面板：表格下方整宽展开，窄屏也不会被表格宽度撑开。 */
+.quote-edit-slot {
+    padding: 12px 16px 14px;
+    background: var(--surface-1);
+    border-top: 1px dashed var(--border-subtle);
+}
+
+.quote-edit-slot[hidden] { display: none; }
+
+.quote-edit__title {
+    margin: 0 0 10px;
+    color: var(--text-primary);
+    font-size: .75rem;
+    font-weight: 700;
+}
+
+.quote-edit__form { max-width: 100%; }/* 560px 级别的窄屏只保留「供应商 / 供应商材料 / 单价 / 默认 / 操作」五列，
+   比价靠纵向排列也能看清，避免每张组表都出现横向滚动条。 */
+@media (max-width: 700px) {
+    .quote-col--soft { display: none; }
+
+    .quote-table thead th { white-space: normal; }
+    .quote-toolbar__add { width: auto; margin-left: 0; }
+    .quote-edit-slot { padding: 10px 12px 12px; }
+}@media (max-width: 700px) {
+    .quote-col--soft,
+    .quote-col--action { display: none; }
+
+    /* 固定列宽后长名字自动换行，组表不再横向溢出。 */
+    .quote-table { table-layout: fixed; }
+    .quote-table th:nth-child(1),
+    .quote-table td:nth-child(1) { width: 30%; }
+    .quote-table th:nth-child(2),
+    .quote-table td:nth-child(2) { width: 34%; }
+    .quote-table th:nth-child(4),
+    .quote-table td:nth-child(4) { width: 20%; }
+
+    .quote-row { cursor: pointer; }
+    .quote-table thead th { white-space: normal; }
+    .quote-toolbar__add { width: auto; margin-left: 0; }
+    .quote-edit-slot { padding: 10px 12px 12px; }
+}
+
+@media (max-width: 700px) {
+    /* 长供应商名与材料名优先换行，不撑开列。 */
+    .quote-row__supplier,
+    .quote-row__material { overflow-wrap: anywhere; }
+}/* 组表在窄屏取消全局 .table-wrap table 的 620px 最小宽度，列宽按固定比例分配。 */
+@media (max-width: 700px) {
+    .quote-group .table-wrap table { min-width: 0; }
+}/* 报价表单里的数字框去掉步进箭头，输入更干净。 */
+.quote-form-grid input[type="number"]::-webkit-outer-spin-button,
+.quote-form-grid input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.quote-form-grid input[type="number"] { -moz-appearance: textfield; appearance: textfield; }/* 每个材料是一张独立卡片：块间距 + 圆角描边 + 组头左侧色条，
+   扫视时一眼分得清「换材料了」。 */
+.quote-groups { gap: 12px; }
+
+.quote-group {
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    background: var(--surface-1);
+    overflow: hidden;
+}
+
+.quote-group:last-child { border-bottom: 1px solid var(--border-subtle); }
+
+.quote-group__head {
+    border-bottom: 1px solid var(--border-subtle);
+    box-shadow: inset 3px 0 0 var(--brand-strong);
+}
+
+.quote-group__index {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    background: var(--surface-1);
+    border: 1px solid var(--chip-border);
+    color: var(--text-tertiary);
+    font-size: .625rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.quote-group__range { color: var(--accent-text); border-color: var(--chip-border); }
+
+.quote-group .table-wrap { border: 0; border-radius: 0; background: transparent; }@media (max-width: 700px) {
+    /* 窄屏组头只留一个「＋」，材料名与徽标一行说清，不再折行堆叠。 */
+    .quote-group__add-label { display: none; }
+    .quote-group__head { gap: 8px; padding: 9px 12px; }
+    .quote-group__head .aux-chip { padding: 0 6px; }
 }

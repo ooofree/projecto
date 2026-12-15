@@ -12,6 +12,8 @@
         "GET materials": "materials",
         "GET material-detail": "material.detail",
         "GET brands": "brands",
+        "GET brand-detail": "brand.detail",
+        "GET supplier-material-edit": "supplier-material.edit",
         "GET auxiliary-materials": "auxiliaries",
         "GET suppliers": "suppliers",
         "GET supplier-materials": "supplier-materials",
@@ -65,7 +67,10 @@
         "sample-coverage.js",
         "auxiliaries.js",
         "material-drawer.js",
-        "suppliers.js"
+        "suppliers.js",
+        "supplier-materials.js",
+        "quotations.js",
+        "brands.js"
     ],
     "migrations": [
         "database/migrations"

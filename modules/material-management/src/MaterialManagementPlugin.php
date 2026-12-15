@@ -49,6 +49,8 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'materials' => $this->materialsIndex(),
             'material.detail' => $this->materialDetail($input),
             'brands' => $this->brandsIndex(),
+            'brand.detail' => $this->brandDetail($input),
+            'supplier-material.edit' => $this->supplierMaterialEdit($input),
             'auxiliaries' => $this->auxiliariesIndex(),
             'suppliers' => $this->suppliersIndex(),
             'supplier-materials' => $this->supplierMaterialsIndex(),
@@ -258,10 +260,79 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         return $this->context->view('brands.php', [
             'title' => '品牌管理',
             'brands' => $this->catalog->brandData(),
+            // Read-only usage counts so the directory can show what each brand covers.
+            'brandUsage' => $this->catalog->brandUsage(),
+            'pageScripts' => [['module' => 'material.management', 'file' => 'brands.js', 'version' => '1']],
             'canEdit' => Support::hasPermission($this->context->db, 'edit_brands'),
             'canDelete' => Support::hasPermission($this->context->db, 'delete_brands'),
             'nav' => $this->nav(),
         ]);
+    }
+
+    /**
+     * V2.2 品牌详情抽屉：单个品牌的只读 HTML 片段，由 brands.js 取回注入。
+     */
+    private function brandDetail(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_brands');
+        $brandId = (int) ($input['id'] ?? 0);
+
+        return $this->renderBrandDetail($brandId);
+    }
+
+    /**
+     * 品牌详情片段：抽屉首屏、以及抽屉内保存供应商材料后的回写都走这里。
+     */
+    private function renderBrandDetail(int $brandId, string $notice = ''): PluginResponse
+    {
+        $detail = $brandId > 0 ? $this->catalog->brandDetail($brandId) : null;
+        if ($detail === null) {
+            throw new HttpException('品牌不存在。', 404);
+        }
+
+        $escape = static fn (?string $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+        $money = static fn (float $value): string => number_format($value, 2, '.', ',');
+        // 「编辑」入口按供应商材料权限决定，不拿品牌权限顶替。
+        $canEditMaterials = Support::hasPermission($this->context->db, 'edit_supplier_materials');
+        ob_start();
+        require __DIR__ . '/../views/_brand-detail.php';
+        $body = (string) ob_get_clean();
+
+        return PluginResponse::raw($body, 'text/html; charset=utf-8');
+    }
+
+    /**
+     * 抽屉内的供应商材料编辑表单；保存沿用它已有的 material.supplier_material.save。
+     */
+    private function supplierMaterialEdit(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_supplier_materials');
+        Support::requirePermission($this->context->db, 'edit_supplier_materials');
+        $id = (int) ($input['id'] ?? 0);
+        $item = $id > 0 ? $this->catalog->supplierMaterial($id) : null;
+        if ($item === null) {
+            throw new HttpException('供应商材料不存在。', 404);
+        }
+
+        return $this->renderSupplierMaterialEdit($item, (int) ($input['brand'] ?? 0));
+    }
+
+    /**
+     * @param array<string, mixed> $item
+     */
+    private function renderSupplierMaterialEdit(array $item, int $brandId, string $error = ''): PluginResponse
+    {
+        $data = $this->catalog->supplierData();
+        $escape = static fn (?string $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+        $suppliers = $data['suppliers'];
+        $brands = $data['brands'];
+        $currencies = CurrencyCatalog::options();
+        $csrfToken = Support::csrfToken();
+        ob_start();
+        require __DIR__ . '/../views/_supplier-material-edit.php';
+        $body = (string) ob_get_clean();
+
+        return PluginResponse::raw($body, 'text/html; charset=utf-8');
     }
 
     private function auxiliariesIndex(): PluginResponse
@@ -307,6 +378,8 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'brands' => $data['brands'],
             'supplierMaterials' => $data['supplierMaterials'],
             'currencies' => CurrencyCatalog::options(),
+            // V2.2 目录：本地搜索/供应商筛选与行内展开编辑，不新增请求。
+            'pageScripts' => [['module' => 'material.management', 'file' => 'supplier-materials.js', 'version' => '1']],
             'canEdit' => Support::hasPermission($this->context->db, 'edit_supplier_materials'),
             'nav' => $this->nav(),
         ]);
@@ -1166,8 +1239,42 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
     {
         Support::requirePermission($this->context->db, 'view_supplier_materials');
         Support::requirePermission($this->context->db, 'edit_supplier_materials');
+
+        // 抽屉内保存：不跳页，就地刷新品牌详情，失败则把表单连提示一起回写。
+        if ($this->isDrawerRequest()) {
+            try {
+                $id = $this->catalog->saveSupplierMaterial($input);
+            } catch (HttpException $exception) {
+                $existingId = (int) ($input['supplier_material_id'] ?? 0);
+                $item = $existingId > 0 ? $this->catalog->supplierMaterial($existingId) : null;
+                if ($item === null) {
+                    throw $exception;
+                }
+
+                return $this->renderSupplierMaterialEdit(
+                    $item,
+                    (int) ($input['brand_context'] ?? 0),
+                    $exception->getMessage()
+                );
+            }
+
+            Support::audit($this->context->db, 'material.supplier_material.save', 'Record ' . $id . '.');
+            $brandId = (int) ($input['brand_id'] ?? 0);
+            if ($brandId < 1) {
+                $brandId = (int) ($input['brand_context'] ?? 0);
+            }
+
+            return $this->renderBrandDetail($brandId, '供应商材料已保存。');
+        }
+
         $id = $this->catalog->saveSupplierMaterial($input);
         return $this->complete('material.supplier_material.save', '供应商材料已保存。', $id, '?page=supplier-materials');
+    }
+
+    /** 抽屉里的 fetch 提交，靠自定义请求头区分，不走普通表单跳转。 */
+    private function isDrawerRequest(): bool
+    {
+        return strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'fetch';
     }
 
     private function deleteSupplierMaterial(array $input): PluginResponse

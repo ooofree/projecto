@@ -44,6 +44,8 @@ function layoutSchema(PDO $db): void
     $db->exec('CREATE TABLE Construction_Area_Rooms (area_room_id INTEGER PRIMARY KEY, room_id INTEGER NOT NULL, area_id INTEGER NOT NULL, floor_id INTEGER NOT NULL, building_id INTEGER NOT NULL, room_number TEXT NOT NULL, remarks TEXT)');
     $db->exec('CREATE TABLE Sample_Location_Map (project_id INTEGER, sample_id INTEGER, location_type TEXT, location_id INTEGER)');
     $db->exec('CREATE TABLE Brands (brand_id INTEGER PRIMARY KEY, brand_name TEXT NOT NULL, external_link TEXT)');
+    // The brand directory aggregates one read-only usage count from supplier materials.
+    $db->exec('CREATE TABLE Supplier_Materials (supplier_material_id INTEGER PRIMARY KEY, supplier_id INTEGER, brand_id INTEGER)');
     // The project cockpit aggregates one count from the material module.
     $db->exec('CREATE TABLE Materials (material_id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, material_code TEXT, material_name TEXT, unit TEXT, category_id INTEGER, sample_required TEXT, default_quotation_id INTEGER)');
     $db->exec(

@@ -138,6 +138,82 @@ final class MaterialCatalogService
         )->fetchAll();
     }
 
+    /**
+     * 每个品牌被多少条供应商材料引用；只读聚合，用于品牌目录的用量提示。
+     *
+     * @return array<int, int> brand_id => 引用条数
+     */
+    public function brandUsage(): array
+    {
+        $usage = [];
+        $rows = $this->db->query(
+            'SELECT brand_id, COUNT(*) AS usage_count
+             FROM Supplier_Materials
+             WHERE brand_id IS NOT NULL
+             GROUP BY brand_id'
+        )->fetchAll();
+        foreach ($rows as $row) {
+            $usage[(int) $row['brand_id']] = (int) $row['usage_count'];
+        }
+
+        return $usage;
+    }
+
+    /**
+     * 单个品牌的只读详情：基础信息 + 引用它的供应商材料。
+     *
+     * 返回 null 表示品牌不存在，由调用方转成 404。
+     *
+     * @return array{brand: array<string, mixed>, materials: list<array<string, mixed>>}|null
+     */
+    public function brandDetail(int $brandId): ?array
+    {
+        $statement = $this->db->prepare(
+            'SELECT brand_id, brand_name, external_link, created_at
+             FROM Brands WHERE brand_id = :brand_id'
+        );
+        $statement->execute(['brand_id' => $brandId]);
+        $brand = $statement->fetch();
+        if ($brand === false) {
+            return null;
+        }
+
+        $materials = $this->db->prepare(
+            'SELECT sm.supplier_material_id, sm.supplier_material_code, sm.supplier_material_name,
+                    sm.specification, sm.lead_time_days, sm.price_total, sm.currency_code,
+                    s.supplier_id, s.supplier_name
+             FROM Supplier_Materials sm
+             JOIN Suppliers s ON s.supplier_id = sm.supplier_id
+             WHERE sm.brand_id = :brand_id
+             ORDER BY s.supplier_name, sm.supplier_material_name, sm.supplier_material_id'
+        );
+        $materials->execute(['brand_id' => $brandId]);
+
+        return [
+            'brand' => $brand,
+            'materials' => $materials->fetchAll(),
+        ];
+    }
+
+    /**
+     * 单条供应商材料：抽屉内编辑表单的数据源。返回 null 表示记录不存在。
+     *
+     * @return array<string, mixed>|null
+     */
+    public function supplierMaterial(int $supplierMaterialId): ?array
+    {
+        $statement = $this->db->prepare(
+            'SELECT supplier_material_id, supplier_id, brand_id, supplier_material_code,
+                    supplier_material_name, lead_time_days, material_details, specification,
+                    coverage_quantity, coverage_unit, price_total, currency_code
+             FROM Supplier_Materials WHERE supplier_material_id = :id'
+        );
+        $statement->execute(['id' => $supplierMaterialId]);
+        $row = $statement->fetch();
+
+        return $row === false ? null : $row;
+    }
+
     public function auxiliaryData(): array
     {
         return $this->db->query(
