@@ -6,6 +6,10 @@ use ProjectO\Support;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
+// 与运行时一致：视图按显示时区算工期，测试基准日期必须用同一时区，
+// 否则凌晨 0-8 点（UTC 仍是前一天）会出现 61% / 29 天的假失败。
+Support::setDisplayTimezone('Asia/Shanghai');
+
 $db = new PDO('sqlite::memory:', options: [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,

@@ -24,6 +24,8 @@
         "GET demand-summary": "demand-summary",
         "GET tender-list": "tender-list",
         "GET material-cost-summary": "material-cost-summary",
+        "GET boq-progress": "boq-progress",
+        "POST material.cost_summary.export": "cost_summary.export",
         "POST material.category.save": "category.save",
         "POST material.category.delete": "category.delete",
         "POST material.save": "material.save",
@@ -61,7 +63,13 @@
         "POST material.tender.boq.delete": "tender.boq.delete",
         "POST material.tender.boq.material": "tender.boq.material",
         "POST material.tender.boq.create-material": "tender.boq.createMaterial",
-        "POST material.tender.boq.materials": "tender.boq.materials"
+        "POST material.tender.boq.materials": "tender.boq.materials",
+        "POST material.tender.boq.progress": "tender.boq.progress",
+        "POST material.tender.boq.progress.plan": "tender.boq.progress.plan",
+        "POST material.tender.boq.progress.reset": "tender.boq.progress.reset",
+        "POST material.tender.boq.progress.export": "tender.boq.progress.export",
+        "POST material.tender.boq.progress.backup": "tender.boq.progress.backup",
+        "POST material.tender.boq.progress.restore": "tender.boq.progress.restore"
     },
     "assets": [
         "sample-coverage.js",
@@ -70,7 +78,9 @@
         "suppliers.js",
         "supplier-materials.js",
         "quotations.js",
-        "brands.js"
+        "brands.js",
+        "boq-progress.css",
+        "boq-progress.js"
     ],
     "migrations": [
         "database/migrations"

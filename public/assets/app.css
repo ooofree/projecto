@@ -4125,3 +4125,16 @@ a.cockpit-kpi:focus-visible {
     .quote-group__head { gap: 8px; padding: 9px 12px; }
     .quote-group__head .aux-chip { padding: 0 6px; }
 }
+/* 招标清单检索条：输入即过滤，只隐藏行、不改数据、不刷新页面。 */
+.toolbar.boq-filter-bar { gap: 10px; padding: 10px 14px; }
+.boq-filter-bar .search-field { flex: 1 1 260px; min-width: 0; }
+.boq-filter-bar .search-field input { width: 100%; min-height: 33px; }
+.boq-filter-bar form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.boq-filter-bar form label { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: .75rem; }
+.boq-filter-bar .button { white-space: nowrap; }
+details.record-card[hidden] { display: none; }
+@media (max-width: 660px) {
+    .boq-filter-bar .search-field { flex: 1 1 100%; }
+    .boq-filter-bar form { flex: 1 1 100%; }
+    .boq-filter-bar form select { width: 100%; }
+}

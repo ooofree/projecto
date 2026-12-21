@@ -1,0 +1,656 @@
+/* ==========================================================================
+   清单进度驱动器（material.management · .boqprog-*）
+   只服务 boq-progress.php：双口径进度条、分组卡、单行滑块。
+   颜色一律走 app.css 的 token，深浅主题自动跟随，不在这里写死色值。
+   ========================================================================== */
+
+.boqprog-heading .muted {
+    max-width: 78ch;
+}
+
+/* ---- 顶部指标 ---- */
+.boqprog-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+}
+
+.boqprog-metric {
+    background: var(--surface-0);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: var(--space-3) var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.boqprog-metric__label {
+    font-size: 12px;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--text-tertiary);
+}
+
+.boqprog-metric__value {
+    font-size: 26px;
+    font-weight: 650;
+    line-height: 1.1;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.boqprog-metric__sub {
+    font-size: 12.5px;
+    color: var(--text-tertiary);
+    line-height: 1.5;
+}
+
+.boqprog-metric--dual {
+    gap: 10px;
+}
+
+.boqprog-dual-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+
+.boqprog-dual-row b {
+    font-size: 19px;
+    font-variant-numeric: tabular-nums;
+}
+
+.boqprog-dual-row span {
+    font-size: 12.5px;
+    color: var(--text-tertiary);
+}
+
+.boqprog-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+/* ---- 工具条 ---- */
+.boqprog-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+}
+
+.boqprog-toolbar form {
+    display: contents;
+}
+
+.boqprog-toolbar__spacer {
+    flex: 1 1 auto;
+}
+
+/* .button 自带 display，会让 hidden 属性失效；工具条里的隐藏按钮必须真的不占位。 */
+.boqprog-toolbar [hidden] {
+    display: none !important;
+}
+
+.boqprog-save-state {
+    font-size: 12.5px;
+    color: var(--text-tertiary);
+    transition: opacity .2s ease;
+}
+
+.boqprog-save-state:empty {
+    display: none;
+}
+
+.boqprog-save-state[data-dirty="1"] {
+    color: var(--status-warning-text);
+    font-weight: 600;
+}
+
+/* ---- 专业/分组卡 ---- */
+.boqprog-discipline {
+    margin-bottom: var(--space-4);
+}
+
+/* 专业行：标题与数字一行，双口径条单独占满整行。
+   条不落在分组头那两列里，一眼就能看出它是「专业汇总」而不是某个分组的条。 */
+.boqprog-discipline__head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: 10px var(--space-3);
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    margin-bottom: var(--space-2);
+}
+
+.boqprog-discipline__bars {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.boqprog-discipline__title {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+
+.boqprog-discipline__name {
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--text-primary);
+}
+
+.boqprog-discipline__meta {
+    font-size: 12px;
+    color: var(--text-tertiary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.boqprog-discipline__numbers {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 2px 10px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.boqprog-discipline__numbers b {
+    font-size: 13.5px;
+    color: var(--text-primary);
+}
+
+.boqprog-group {
+    background: var(--surface-0);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    margin-bottom: var(--space-2);
+    overflow: hidden;
+}
+
+.boqprog-group[data-open="0"] .boqprog-group__body {
+    display: none;
+}
+
+.boqprog-group__head {
+    display: grid;
+    grid-template-columns: minmax(180px, 1.4fr) minmax(220px, 2fr) auto;
+    gap: var(--space-3);
+    align-items: center;
+    padding: 10px var(--space-3);
+    background: var(--surface-1);
+    cursor: pointer;
+}
+
+.boqprog-group__title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.boqprog-group__chevron {
+    color: var(--text-tertiary);
+    font-size: 11px;
+    transition: transform .15s ease;
+}
+
+.boqprog-group[data-open="1"] .boqprog-group__chevron {
+    transform: rotate(90deg);
+}
+
+.boqprog-group__path {
+    font-weight: 620;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.boqprog-group__family {
+    color: var(--text-tertiary);
+    font-weight: 500;
+    font-size: 12.5px;
+}
+
+.boqprog-group__bars {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.boqprog-group__numbers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+}
+
+.boqprog-group__numbers b {
+    color: var(--text-secondary);
+}
+
+.boqprog-group__side {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    justify-self: end;
+}
+
+/* ---- 进度条：实心填充=金额加权，竖线刻度=计划目标 ----
+   端点必须"看起来就是 0 / 100"，所以：
+   1) 全程直角，没有任何圆角（圆角会让 0% 缩成圆点、100% 两端各缺一块）；
+   2) 容器不裁剪、填充块自身就是纯矩形 —— 0% 宽度为 0 完全不可见，
+      100% 就是严丝合缝铺满整条，边界没有半像素过渡；
+   3) 宽度一律按两位小数百分比写入，0.5% 就是半像素宽的一根细线，不被吃掉。 */
+.boqprog-bar {
+    position: relative;
+    height: 14px;
+    border-radius: 0;
+    /* 25% 一格的浅刻度，方便一眼读位置；颜色很淡，不抢实心填充 */
+    background-color: var(--surface-2);
+    background-image: repeating-linear-gradient(90deg, var(--border-subtle) 0 1px, transparent 1px 25%);
+    overflow: hidden;
+    isolation: isolate;
+}
+
+.boqprog-bar__fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 0;
+    border-radius: 0;
+    background: linear-gradient(90deg, var(--brand), var(--brand-strong));
+    transition: width .14s linear;
+}
+
+.boqprog-bar__fill[data-empty="1"] {
+    display: none;
+}
+
+.boqprog-bar__fill--alt {
+    background: linear-gradient(90deg, var(--status-info-text), var(--status-info-text));
+    opacity: .5;
+}
+
+.boqprog-bar--thin {
+    height: 8px;
+}
+
+/* ---- 自绘滑块（替代原生 range）----
+   原生 range 在 0 / 100 时滑块本体有一半悬在轨道外，看起来"没到头"或"过头了"。
+   这里把原生 input 变透明只留拖拽能力，视觉由轨道 + 填充 + 方形滑块自己画：
+   - 轨道左右各内缩 7px，滑块的行程等于轨道长度，0 时滑块左缘贴轨道起点，100 时右缘贴终点；
+   - 填充宽度是轨道宽度的百分比，0% 就是零宽度，100% 就是整条，边界绝对准确；
+   - 全部直角，没有任何圆角。 */
+.boqprog-slider {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 84px;
+    height: 26px;
+}
+
+.boqprog-slider__track {
+    position: absolute;
+    left: 7px;
+    right: 7px;
+    top: 7px;
+    bottom: 7px;
+    background-color: var(--surface-2);
+    background-image: repeating-linear-gradient(90deg, var(--border-subtle) 0 1px, transparent 1px 25%);
+    overflow: hidden;
+}
+
+/* 填充与手柄同源：两者都只读父级 --p，拖动时不可能出现「手柄走了、条没走」。 */
+.boqprog-slider__fill {
+    display: block;
+    height: 100%;
+    width: calc(var(--p, 0) * 1%);
+    background: linear-gradient(90deg, var(--brand), var(--brand-strong));
+}
+
+.boqprog-slider__fill[data-empty="1"] {
+    display: none;
+}
+
+/* 滑块本体：8px 方手柄，中心永远落在填充末端。
+   行程 = 滑块宽度 - 左右各 7px 内缩 - 手柄自身 8px，这样 0 时手柄左缘贴轨道起点、
+   100 时手柄右缘贴轨道终点，两端都不越界。 */
+.boqprog-slider__thumb {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    width: 8px;
+    left: calc(7px + (100% - 22px) * var(--p, 0) / 100);
+    background: var(--surface-0);
+    border: 2px solid var(--brand-strong);
+    box-sizing: border-box;
+    pointer-events: none;
+}
+
+.boqprog-slider input[type="range"] {
+    position: absolute;
+    left: 7px;
+    right: 7px;
+    top: 0;
+    bottom: 0;
+    width: auto;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.boqprog-slider input[type="range"]:focus-visible ~ .boqprog-slider__thumb,
+.boqprog-slider:focus-within .boqprog-slider__thumb {
+    outline: 2px solid var(--brand);
+    outline-offset: 1px;
+}
+
+/* 目标刻度：2px 竖线，以自身宽度居中；贴边时不加圆角，避免看起来"没到点"。 */
+.boqprog-bar__mark {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--status-warning-text);
+    border-radius: 0;
+    z-index: 2;
+}
+
+/* ---- 单条清单行 ---- */
+.boqprog-group__body {
+    padding: 2px 0 var(--space-2);
+}
+
+.boqprog-row {
+    display: grid;
+    grid-template-columns:
+        minmax(240px, 2.4fr)   /* 名称 / 编码 / 特征描述 */
+        minmax(340px, 1.8fr)   /* 滑块 + 数字 + 快捷 */        minmax(210px, 1.1fr)   /* 计划起止 */
+        minmax(132px, .75fr)   /* 状态 + 偏差 */
+        minmax(120px, .8fr)    /* 备注 */
+        minmax(56px, auto);    /* 保存状态位 */
+    gap: var(--space-3);
+    align-items: start;
+    padding: 10px var(--space-3);
+    border-top: 1px solid var(--border-subtle);
+}
+
+.boqprog-row:first-child {
+    border-top: 0;
+}
+
+.boqprog-row:hover {
+    background: var(--row-hover);
+}
+
+.boqprog-row[data-dirty="1"] {
+    background: var(--status-warning-bg);
+}
+
+.boqprog-row__main {
+    display: flex;
+    gap: 10px;
+    min-width: 0;
+}
+
+.boqprog-row__seq {
+    flex: 0 0 auto;
+    min-width: 26px;
+    font-size: 12px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+    padding-top: 2px;
+    text-align: right;
+}
+
+.boqprog-row__name {
+    font-size: 13.5px;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.boqprog-row__meta {
+    font-size: 12px;
+    color: var(--text-tertiary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+/* 清单项特征描述：默认两行，点开看全文（对齐参考页的「特征：」） */
+.boqprog-row__desc {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    white-space: pre-wrap;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    cursor: pointer;
+}
+
+.boqprog-row__desc[data-open="1"] {
+    display: block;
+    -webkit-line-clamp: unset;
+}
+
+.boqprog-row__desc-tag {
+    color: var(--text-tertiary);
+}
+
+.boqprog-row__control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.boqprog-row__control input[type="number"] {
+    flex: 0 0 78px;
+    width: 78px;
+    padding: 5px 8px;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.2;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
+}
+
+.boqprog-quick {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 3px;
+}
+
+.boqprog-quick button {
+    flex: 0 0 auto;
+    min-width: 26px;
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-1);
+    color: var(--text-tertiary);
+    border-radius: var(--radius-sm);
+    font-size: 11.5px;
+    line-height: 1;
+    padding: 5px 5px;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+}
+
+/* 只读行的大号百分比 */
+.boqprog-row__control > b {
+    font-size: 16px;
+    font-variant-numeric: tabular-nums;
+}
+
+.boqprog-quick button:hover {
+    border-color: var(--brand-border-soft);
+    color: var(--brand-strong);
+}
+
+.boqprog-row__plan {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    min-width: 0;
+}
+
+.boqprog-row__plan input[type="date"] {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 96px;
+    padding: 4px 4px;
+    font-size: 11.5px;
+}
+
+.boqprog-row__plan span {
+    color: var(--text-tertiary);
+    font-size: 12px;
+}
+
+.boqprog-row__note input {
+    width: 100%;
+    padding: 3px 6px;
+    font-size: 12.5px;
+}
+
+.boqprog-row__state {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    align-items: flex-start;
+}
+
+.boqprog-delta {
+    font-size: 11.5px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+}
+
+.boqprog-row__actions {
+    display: flex;
+    justify-content: flex-end;
+}
+
+/* 行内状态位：自动保存后不留按钮，只在这里闪一下"保存中… / 未保存"。 */
+.boqprog-row__flag {
+    font-size: 12px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.boqprog-row__flag:not(:empty) {
+    color: var(--status-warning-text);
+    font-weight: 600;
+}
+
+.boqprog-row__actions .button {
+    padding: 4px 10px;
+    font-size: 12.5px;
+}
+
+/* ---- 状态标签 ---- */
+.boqprog-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    line-height: 1.6;
+    white-space: nowrap;
+    background: var(--status-neutral-bg);
+    color: var(--status-neutral-text);
+}
+
+.boqprog-chip--done {
+    background: var(--status-success-bg);
+    color: var(--status-success-text);
+}
+
+.boqprog-chip--doing {
+    background: var(--status-info-bg);
+    color: var(--status-info-text);
+}
+
+.boqprog-chip--lagging {
+    background: var(--status-orange-bg);
+    color: var(--status-orange-text);
+}
+
+.boqprog-chip--overdue {
+    background: var(--status-danger-bg);
+    color: var(--status-danger-text);
+}
+
+.boqprog-chip--todo {
+    background: var(--status-neutral-bg);
+    color: var(--status-neutral-text);
+}
+
+.boqprog-chip--ghost {
+    background: transparent;
+    border: 1px dashed var(--border-strong);
+    color: var(--text-tertiary);
+}
+
+/* ---- 空态 ---- */
+.boqprog-empty {
+    padding: var(--space-6);
+    text-align: center;
+    color: var(--text-tertiary);
+}
+
+@media (max-width: 1180px) {
+    .boqprog-row {
+        grid-template-columns: minmax(0, 2fr) minmax(170px, 1.6fr) minmax(150px, 1.2fr) auto;
+    }
+
+    .boqprog-row__state,
+    .boqprog-row__note {
+        grid-column: 1 / -1;
+    }
+
+    .boqprog-row__state {
+        flex-direction: row;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .boqprog-group__head {
+        grid-template-columns: 1fr;
+    }
+
+    .boqprog-group__side {
+        justify-self: start;
+    }
+}

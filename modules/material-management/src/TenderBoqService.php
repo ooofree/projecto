@@ -27,6 +27,8 @@ final class TenderBoqService
         '数量' => 'qty',
         '综合单价' => 'price',
         '除税综合单价' => 'price',
+        '分组' => 'group',
+        'group_path' => 'group',
         '备注' => 'remark',
     ];
 
@@ -137,6 +139,12 @@ final class TenderBoqService
             $price = $this->decimal($this->cell($cells, $columns['price'] ?? null));
             if ($quantity === null || $price === null) {
                 $issues[] = '清单 ' . $seq . '（' . $code . ' ' . $name . '）数量或综合单价为空，按 0 录入，需人工补录。';
+            }
+
+            // 显式「分组」列优先：填了就覆盖标题行继承值，并成为后续空行的继承值。
+            $rowGroup = $this->normaliseGroupPath($this->cell($cells, $columns['group'] ?? null));
+            if ($rowGroup !== []) {
+                $groupStack = $rowGroup;
             }
 
             $current = [
@@ -252,6 +260,7 @@ final class TenderBoqService
         }
 
         $this->syncLocations($projectId);
+        $this->syncProgressRows($projectId);
 
         return [
             'inserted' => $inserted,
@@ -259,6 +268,25 @@ final class TenderBoqService
             'skipped' => $parsed['skipped'],
             'issues' => $parsed['issues'],
         ];
+    }
+
+    /**
+     * 生成清单完成进度行（一清单项一行，0% 起）。
+     *
+     * 与工程消项无关：这里只补空白行，绝不写任何推测进度，也不重置已有百分比。
+     * 进度表尚未建（个别测试用最小 schema）时静默跳过，由驱动器页面打开自愈兜底。
+     */
+    private function syncProgressRows(int $projectId): void
+    {
+        try {
+            $stmt = $this->db->prepare(
+                'INSERT IGNORE INTO Tender_Boq_Progress (project_id, boq_item_id)
+                 SELECT project_id, boq_item_id FROM Tender_Boq_Items WHERE project_id = :project_id'
+            );
+            $stmt->execute(['project_id' => $projectId]);
+        } catch (\Throwable $exception) {
+            return;
+        }
     }
 
     /**
@@ -472,7 +500,10 @@ final class TenderBoqService
                 :material_id, :building_id, :floor_id, :room_id, :batch)'
         );
         $stmt->execute($params + ['batch' => 'manual']);
-        return (int) $this->db->lastInsertId();
+        $id = (int) $this->db->lastInsertId();
+        $this->syncProgressRows($projectId);
+
+        return $id;
     }
 
     /** 按材料编码定位本项目材料（编码在项目内唯一）。 */
@@ -598,6 +629,8 @@ final class TenderBoqService
      * - 实际成本：本材料自身记录净额（原额 + 冲销 + 调整），只做加法不做减法。
      * - 子件已发生：其子材料的实际成本合计，单列展示，不擅自折算进父材料。
      * - 任何一侧缺数据都返回 null，页面显示“未知”，绝不置 0。
+     * - 搜索：按材料编码 / 名称 / 分类 / 单位做包含匹配（已转小写），命中的行才进入
+     *   合计与未组价、未归集计数，因此页面与导出的口径永远一致。
      *
      * @return array{
      *   rows: list<array<string,mixed>>,
@@ -606,8 +639,9 @@ final class TenderBoqService
      *   unreferenced_materials: int
      * }
      */
-    public function materialSummary(int $projectId, string $discipline = ''): array
+    public function materialSummary(int $projectId, string $discipline = '', string $search = ''): array
     {
+        $needle = mb_strtolower(trim($search), 'UTF-8');
         $filter = $discipline !== '' ? ' AND i.discipline_code = :discipline' : '';
         $params = ['pid' => $projectId];
         if ($discipline !== '') {
@@ -733,6 +767,9 @@ final class TenderBoqService
             if (!isset($boq[$materialId]) && !isset($actual[$materialId]) && !isset($childActual[$materialId])) {
                 continue;
             }
+            if ($needle !== '' && !$this->materialSummaryMatches($material, $needle)) {
+                continue;
+            }
 
             $qty = $boq[$materialId]['qty'] ?? null;
             $income = $boq[$materialId]['income'] ?? null;
@@ -809,6 +846,22 @@ final class TenderBoqService
             'unpriced_count' => $unpricedCount,
             'uncollected_count' => $uncollectedCount,
         ];
+    }
+
+    /**
+     * 汇总页搜索的单行匹配：字段与页面占位提示一致（编码 / 名称 / 分类 / 单位），
+     * 关键字已由调用方转小写，这里只做包含判断。
+     */
+    private function materialSummaryMatches(array $material, string $needle): bool
+    {
+        $haystack = mb_strtolower(implode(' ', [
+            (string) ($material['material_code'] ?? ''),
+            (string) ($material['material_name'] ?? ''),
+            (string) ($material['category_name'] ?? ''),
+            (string) ($material['unit'] ?? ''),
+        ]), 'UTF-8');
+
+        return str_contains($haystack, $needle);
     }
 
     /**
@@ -1128,7 +1181,7 @@ final class TenderBoqService
     /** 无表头时的固定列序（原表前 8 列：序号/编码/名称/单位/数量/…/单价/合计）。 */
     private function defaultColumns(): array
     {
-        return ['seq' => 0, 'code' => 1, 'name' => 2, 'unit' => 3, 'qty' => 4, 'price' => 10, 'remark' => null];
+        return ['seq' => 0, 'code' => 1, 'name' => 2, 'unit' => 3, 'qty' => 4, 'price' => 10, 'group' => null, 'remark' => null];
     }
 
     private function cell(array $cells, ?int $index): string
@@ -1160,6 +1213,22 @@ final class TenderBoqService
         // 已有楼层标题时，分区挂在其下；否则分区自己就是顶层。
         $hasFloor = $stack !== [] && preg_match('/^(地下|地上)?[一二三四五六七八九十百零\d]+层$/u', $stack[0]) === 1;
         return $hasFloor ? [$stack[0], $name] : [$name];
+    }
+
+    /**
+     * 把「二层 / 拆除工程」「二层/拆除工程」之类文本统一成 ['二层','拆除工程']。
+     * 空串返回空数组，调用方据此判断是否沿用继承值。
+     *
+     * @return list<string>
+     */
+    private function normaliseGroupPath(string $value): array
+    {
+        if (trim($value) === '') {
+            return [];
+        }
+        $segments = preg_split('#[/／>＞]+#u', $value) ?: [];
+        $segments = array_map(static fn ($s): string => trim((string) $s), $segments);
+        return array_values(array_filter($segments, static fn (string $s): bool => $s !== ''));
     }
 
     private function describeComponent(string $code, string $name, string $unit, string $qty, string $price): string

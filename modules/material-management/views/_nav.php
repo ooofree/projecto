@@ -11,6 +11,7 @@ foreach ([
     ['supplierMaterials', 'supplier-materials', '供应商材料'],
     ['quotations', 'quotations', '报价'],
     ['tenders', 'tender-list', '招标清单'],
+    ['boqProgress', 'boq-progress', '清单进度'],
     ['samples', 'samples', '样品跟踪'],
 ] as [$key, $page, $label]) {
     if (!empty($nav[$key])) {

@@ -27,6 +27,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
     private ProjectMaterialService $projectMaterials;
     private TenderListService $tenderList;
     private TenderBoqService $tenderBoq;
+    private BoqProgressService $boqProgress;
     private MaterialDemandService $materialDemand;
     private ?ObjectStorageInterface $imageStorage;
 
@@ -36,6 +37,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         $this->projectMaterials = new ProjectMaterialService($context->db);
         $this->tenderList = new TenderListService($context->db);
         $this->tenderBoq = new TenderBoqService($context->db);
+        $this->boqProgress = new BoqProgressService($context->db, $this->tenderBoq);
         $this->materialDemand = new MaterialDemandService($context->db);
         // Sample images use the shared platform object storage; without an
         // environment-injected adapter, fall back to the database-configured
@@ -59,7 +61,9 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'estimates' => $this->estimatesIndex($input),
             'demand-summary' => $this->demandSummaryIndex($input),
             'tender-list' => $this->tenderListIndex(),
+            'boq-progress' => $this->boqProgressIndex($input),
             'material-cost-summary' => $this->materialCostSummaryIndex($input),
+            'cost_summary.export' => $this->exportCostSummary($input),
             'category.save' => $this->saveCategory($input),
             'category.delete' => $this->deleteCategory($input),
             'material.save' => $this->saveMaterial($input),
@@ -99,6 +103,12 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'tender.boq.material' => $this->assignBoqMaterial($input),
             'tender.boq.createMaterial' => $this->createBoqMaterial($input),
             'tender.boq.materials' => $this->assignBoqMaterials($input),
+            'tender.boq.progress' => $this->saveBoqProgress($input),
+            'tender.boq.progress.plan' => $this->planBoqProgress($input),
+            'tender.boq.progress.reset' => $this->resetBoqProgress($input),
+            'tender.boq.progress.export' => $this->exportBoqProgress($input),
+            'tender.boq.progress.backup' => $this->backupBoqProgress($input),
+            'tender.boq.progress.restore' => $this->restoreBoqProgress($input),
             default => throw new HttpException('未找到对应操作。', 404),
         };
     }
@@ -185,6 +195,27 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
                     'note' => '进入招标清单，逐项挂接父材料后才能在 BOM 中组价。',
                     'tone' => 'warn',
                     'page' => 'tender-list',
+                ];
+            }
+
+            // 形象进度只读汇总：口径与清单进度驱动器一致（金额加权 vs 计划目标）。
+            try {
+                $progress = $this->boqProgress->overall($projectId);
+            } catch (\Throwable $exception) {
+                $progress = null;
+            }
+            if ($progress !== null && (int) $progress['items'] > 0) {
+                $actual = $progress['wavg'];
+                $target = $progress['target'];
+                $metrics[] = [
+                    'key' => 'boq_progress',
+                    'label' => '清单形象进度',
+                    'value' => ($actual === null ? '—' : number_format($actual, 1) . '%'),
+                    'note' => $target === null
+                        ? '按金额加权；尚未排计划'
+                        : '按金额加权；计划目标 ' . number_format($target, 1) . '%',
+                    'tone' => ($actual !== null && $target !== null && $actual < $target - 10) ? 'warn' : 'ok',
+                    'page' => 'boq-progress',
                 ];
             }
         }
@@ -532,17 +563,138 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         $projectId = (int) $project['project_id'];
 
         $filters = [
-            'discipline' => is_string($_GET['discipline'] ?? null) ? (string) $_GET['discipline'] : '',
+            'discipline' => is_string($input['discipline'] ?? null) ? (string) $input['discipline'] : '',
+            'search' => $this->estimateSearchKeyword($input['search'] ?? null),
         ];
 
         return $this->context->view('material-cost-summary.php', [
             'title' => '材料成本汇总',
             'currentProject' => $project,
             'disciplines' => $this->tenderBoq->disciplines(),
-            'summary' => $this->tenderBoq->materialSummary($projectId, $filters['discipline']),
+            'summary' => $this->tenderBoq->materialSummary($projectId, $filters['discipline'], $filters['search']),
             'filters' => $filters,
             'nav' => $this->nav(),
         ]);
+    }
+
+    /**
+     * 材料成本汇总导出：列与页面一致，收入/目标成本/实际/子件已发生按当前筛选求和，
+     * 缺数据显示「未知」，不按 0 计；合计行高亮并带 SUM 公式。
+     */
+    private function exportCostSummary(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'view_projects');
+        $project = $this->context->requireCurrentProject();
+        $projectId = (int) $project['project_id'];
+
+        $discipline = is_string($input['discipline'] ?? null) ? trim((string) $input['discipline']) : '';
+        $search = $this->estimateSearchKeyword($input['search'] ?? null);
+        $summary = $this->tenderBoq->materialSummary($projectId, $discipline, $search);
+
+        $statusLabels = [
+            'unpriced' => '未组价',
+            'uncollected' => '未归集实际',
+            'collected' => '已归集',
+        ];
+        $money = static fn ($value): string|float => $value === null ? '未知' : (float) $value;
+
+        $headers = ['分类', '材料编码', '父材料', '单位', '清单项', '清单量', '清单收入', '组价单价', '目标成本', '实际（本材料）', '子件已发生', '状态'];
+        $rows = [];
+        foreach ($summary['rows'] as $row) {
+            $rows[] = [
+                (string) $row['category_name'],
+                (string) $row['material_code'],
+                (string) $row['material_name'],
+                (string) $row['unit'],
+                $row['boq_items'] === null ? '—' : (int) $row['boq_items'],
+                $money($row['boq_qty']),
+                $money($row['income']),
+                $money($row['unit_cost']),
+                $money($row['target_cost']),
+                $money($row['actual_cost']),
+                $money($row['child_actual']),
+                $statusLabels[$row['status']] ?? '未知',
+            ];
+        }
+
+        $totals = $summary['totals'];
+        $highlightRows = [];
+        if ($rows !== []) {
+            // 标题 + 3 行元信息 + 空行 + 表头，明细从第 6 行起（与子材料汇总导出一致）。
+            $firstDataRow = 6 + 1;
+            $lastDataRow = 6 + count($rows);
+            $rows[] = [
+                '合计',
+                '',
+                '',
+                '',
+                '',
+                '',
+                new XlsxFormula('SUM(G' . $firstDataRow . ':G' . $lastDataRow . ')', (float) ($totals['income'] ?? 0)),
+                '—',
+                new XlsxFormula('SUM(I' . $firstDataRow . ':I' . $lastDataRow . ')', (float) ($totals['target'] ?? 0)),
+                new XlsxFormula('SUM(J' . $firstDataRow . ':J' . $lastDataRow . ')', (float) ($totals['actual'] ?? 0)),
+                new XlsxFormula('SUM(K' . $firstDataRow . ':K' . $lastDataRow . ')', (float) ($totals['child_actual'] ?? 0)),
+                '',
+            ];
+            $highlightRows[] = 6 + count($rows);
+        }
+
+        $exportDay = Support::nowLocal('Ymd');
+        $exportSequence = Support::nextDailySequence($this->context->db, 'material.cost_summary.export_sequence', $exportDay);
+        $projectLabel = Support::safeFileSegment((string) $project['project_name']) ?: '项目';
+        $fileName = '材料成本汇总_' . $projectLabel . '_' . $exportDay . '_' . $exportSequence . '.xlsx';
+        if ($search !== '') {
+            $searchLabel = Support::safeFileSegment($search);
+            if ($searchLabel !== '') {
+                $fileName = $searchLabel . '_' . $fileName;
+            }
+        }
+
+        $filterNotes = [];
+        if ($discipline !== '') {
+            $filterNotes[] = '专业 ' . $discipline;
+        }
+        if ($search !== '') {
+            $filterNotes[] = '搜索「' . $search . '」';
+        }
+
+        $body = XlsxWorkbook::build('材料成本汇总', $headers, $rows, [
+            'title' => '💰 ' . $project['project_name'] . '材料成本汇总',
+            'meta' => [
+                '导出时间: ' . Support::nowLocal('Y-m-d H:i:s'),
+                '材料行数: ' . count($summary['rows']) . ($filterNotes === [] ? '（全部专业）' : '（' . implode(' · ', $filterNotes) . '）'),
+                '口径: 目标成本为成本价口径（数量×单价，不含管理费、利润、税）；实际与子件已发生同口径；缺失数据显示「未知」，不按 0 计',
+            ],
+            'fixedWidths' => [
+                0 => 18.0,
+                1 => 18.0,
+                2 => 34.0,
+                3 => 8.0,
+                4 => 10.0,
+                5 => 12.0,
+                6 => 14.0,
+                7 => 12.0,
+                8 => 14.0,
+                9 => 14.0,
+                10 => 14.0,
+                11 => 12.0,
+            ],
+            'highlightRows' => $highlightRows,
+        ]);
+        Support::audit(
+            $this->context->db,
+            'material.cost_summary.export',
+            'Exported ' . count($summary['rows']) . ' material cost-summary rows for project ' . $projectId
+                . ($filterNotes === [] ? ' (all disciplines).' : ' (' . implode('; ', $filterNotes) . ').')
+        );
+
+        return PluginResponse::download(
+            $fileName,
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            $body
+        );
     }
 
     /**
@@ -558,8 +710,8 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         Support::requirePermission($this->context->db, 'view_tenders');
         Support::requirePermission($this->context->db, 'edit_tender_list');
 
-        $headers = ['清单序号', '项目编码', '项目名称', '工作内容描述', '计量单位', '数量', '综合单价', '备注'];
-        $widths = [0 => 10.0, 1 => 20.0, 2 => 32.0, 3 => 48.0, 4 => 10.0, 5 => 12.0, 6 => 14.0, 7 => 26.0];
+        $headers = ['清单序号', '项目编码', '项目名称', '工作内容描述', '计量单位', '数量', '综合单价', '分组', '备注'];
+        $widths = [0 => 10.0, 1 => 20.0, 2 => 32.0, 3 => 48.0, 4 => 10.0, 5 => 12.0, 6 => 14.0, 7 => 26.0, 8 => 26.0];
 
         $sheets = [[
             'name' => '填写说明',
@@ -567,10 +719,10 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'rows' => [
                 ['工作表命名', '一个专业一张表，表名必须同时含「分部分项」和专业词；已预置：装饰工程分部分项、电气工程分部分项、给排水工程分部分项、弱电工程分部分项、暖通工程分部分项。'],
                 ['必填列', '清单序号、项目编码、项目名称、计量单位、数量、综合单价；缺任何一项该行会被跳过。'],
-                ['可选列', '工作内容描述（每行一条定额子行：定额编号｜名称｜数量单位｜单价）、备注。'],
+                ['可选列', '工作内容描述（每行一条定额子行：定额编号｜名称｜数量单位｜单价）、分组（分项路径，如「二层 / 拆除工程」）、备注。'],
                 ['单位写法', '面积写 m^2、体积写 m^3、长度写 m；父材料单位必须与清单单位一致，否则无法关联。'],
                 ['重复导入', '按项目编码幂等更新，不会产生重复行；改数量或单价会就地覆盖。'],
-                ['示例行', '1 ｜ Z011601001001 ｜ 砖砌体拆除 ｜ 拆除 240 墙，含垃圾清理 ｜ m^2 ｜ 12.5 ｜ 86.50 ｜ 二层'],
+                ['示例行', '1 ｜ Z011601001001 ｜ 砖砌体拆除 ｜ 拆除 240 墙，含垃圾清理 ｜ m^2 ｜ 12.5 ｜ 86.50 ｜ 二层 / 拆除工程 ｜'],
             ],
             'options' => ['title' => '招标清单导入模板 · 填写说明', 'fixedWidths' => [0 => 18.0, 1 => 96.0]],
         ]];
@@ -757,6 +909,302 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
 
         $discipline = is_string($input['discipline_code'] ?? null) ? (string) $input['discipline_code'] : '';
         return PluginResponse::redirect('?page=tender-list' . ($discipline !== '' ? '&discipline=' . urlencode($discipline) : ''));
+    }
+
+    /**
+     * 清单进度驱动器页面。
+     *
+     * 与工程消项页完全独立：这里只算清单自身的完成度，消项数据仅作为只读对照列出现。
+     */
+    private function boqProgressIndex(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        $project = $this->context->requireCurrentProject();
+        $projectId = (int) $project['project_id'];
+
+        $filters = [
+            'discipline' => is_string($input['discipline'] ?? null) ? (string) $input['discipline'] : '',
+            'search' => $this->estimateSearchKeyword($input['search'] ?? null),
+        ];
+
+        $board = $this->boqProgress->board($projectId, $filters['discipline'], $filters['search']);
+
+        return $this->context->view('boq-progress.php', [
+            'title' => '清单进度驱动器',
+            'currentProject' => $project,
+            'disciplines' => $this->tenderBoq->disciplines(),
+            'board' => $board,
+            'filters' => $filters,
+            'canEdit' => Support::hasPermission($this->context->db, 'edit_tender_list'),
+            'moduleAssetVersions' => [
+                'boq-progress.js' => $this->context->assetVersion('material.management', 'boq-progress.js'),
+                'boq-progress.css' => $this->context->assetVersion('material.management', 'boq-progress.css'),
+            ],
+            'pageStyles' => [['module' => 'material.management', 'file' => 'boq-progress.css', 'version' => $this->context->assetVersion('material.management', 'boq-progress.css')]],
+            'pageScripts' => [['module' => 'material.management', 'file' => 'boq-progress.js', 'version' => $this->context->assetVersion('material.management', 'boq-progress.js')]],
+            'nav' => $this->nav(),
+        ]);
+    }
+
+    /**
+     * 保存单条进度。
+     *
+     * 滑块拖动走 async=1，只回传这一行的状态与所属分组的重算统计，页面不重载、也不留快照。
+     */
+    private function saveBoqProgress(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'edit_tender_list');
+        $projectId = $this->currentProjectId();
+        $id = $this->requiredId($input, 'boq_item_id');
+        $async = ($input['async'] ?? '') === '1';
+
+        $payload = [];
+        foreach (['percent', 'planned_start_date', 'planned_end_date', 'note'] as $field) {
+            if (array_key_exists($field, $input)) {
+                $payload[$field] = $input[$field];
+            }
+        }
+        if ($payload === []) {
+            throw new HttpException('没有提交需要保存的进度内容。', 422);
+        }
+
+        try {
+            $item = $this->boqProgress->saveItem($projectId, $id, $payload, $this->userId());
+        } catch (HttpException $exception) {
+            if ($async) {
+                return $this->progressErrorJson($exception->getMessage());
+            }
+            throw $exception;
+        }
+
+        Support::audit(
+            $this->context->db,
+            'material.tender.boq.progress',
+            'Save progress record ' . $id . ' at ' . $item['percent'] . '%.'
+        );
+
+        if ($async) {
+            $board = $this->boqProgress->board($projectId);
+            return PluginResponse::raw(
+                (string) json_encode([
+                    'ok' => true,
+                    'message' => '已保存',
+                    'item' => $item,
+                    'stats' => $this->progressStatsPayload($board),
+                ], JSON_UNESCAPED_UNICODE),
+                'application/json; charset=utf-8',
+                ['Cache-Control' => 'private, no-store']
+            );
+        }
+
+        Support::flash('进度已保存。');
+        return PluginResponse::redirect('?page=boq-progress');
+    }
+
+    /**
+     * 组级批量排期：按「专业 + group_path」一次下发计划起止，或清除排期。
+     * 只动计划日期与 updated_by，完成度和备注原样保留。
+     */
+    private function planBoqProgress(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'edit_tender_list');
+        $projectId = $this->currentProjectId();
+
+        $groupPath = is_string($input['group_path'] ?? null) ? trim((string) $input['group_path']) : '';
+        $discipline = is_string($input['discipline_code'] ?? null) ? (string) $input['discipline_code'] : '';
+        $clear = (int) ($input['clear_plan'] ?? 0) === 1;
+
+        if ($clear) {
+            $count = $this->boqProgress->clearGroupPlan($projectId, $groupPath, $discipline, $this->userId());
+            $message = '已清除 ' . $count . ' 条计划日期。';
+        } else {
+            $count = $this->boqProgress->planGroup(
+                $projectId,
+                $groupPath,
+                $discipline,
+                $input['planned_start_date'] ?? null,
+                $input['planned_end_date'] ?? null,
+                $this->userId()
+            );
+            $message = '已为 ' . $count . ' 条更新计划日期。';
+        }
+
+        Support::audit(
+            $this->context->db,
+            'material.tender.boq.progress.plan',
+            ($clear ? 'Clear' : 'Plan') . ' group "' . ($groupPath === '' ? '(未分组)' : $groupPath) . '": ' . $count . ' row(s).'
+        );
+        Support::flash($message);
+
+        return PluginResponse::redirect('?page=boq-progress');
+    }
+
+    /** 清空本项目全部进度：完成度归零、计划与备注清空。前端必须二次确认。 */
+    private function resetBoqProgress(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'edit_tender_list');
+        $projectId = $this->currentProjectId();
+        $count = $this->boqProgress->resetProject($projectId, $this->userId());
+
+        Support::audit($this->context->db, 'material.tender.boq.progress.reset', 'Reset project ' . $projectId . ': ' . $count . ' row(s).');
+        Support::flash('已清空本项目 ' . $count . ' 条进度。');
+
+        return PluginResponse::redirect('?page=boq-progress');
+    }
+
+    /** 导出进度工作簿（分组汇总 + 明细两张表）。这也是本项目“历史”的正式载体，库里不留快照。 */
+    private function exportBoqProgress(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        $project = $this->context->requireCurrentProject();
+        $projectId = (int) $project['project_id'];
+        $discipline = is_string($input['discipline_code'] ?? null) ? (string) $input['discipline_code'] : '';
+
+        $groupRows = $this->boqProgress->groupExportRows($projectId);
+        $detailRows = $this->boqProgress->detailExportRows($projectId, $discipline);
+
+        $body = XlsxWorkbook::buildSheets([
+            [
+                'name' => '分组进度',
+                'headers' => [
+                    '专业', '分组', '条目数', '已完成', '进行中', '未开始', '逾期未开始', '滞后', '未排计划',
+                    '按项完成度%', '金额加权%', '清单合价', '已完成产值', '计划开始', '计划完成', '目标%',
+                ],
+                'rows' => $groupRows,
+            ],
+            [
+                'name' => '明细进度',
+                'headers' => [
+                    '专业', '分组', '序号', '项目编码', '项目名称', '项目特征', '单位', '数量', '单价', '合价',
+                    '计划开始', '计划完成', '目标%', '实际%', '偏差', '状态', '备注', '更新人', '更新时间',
+                ],
+                'rows' => $detailRows,
+            ],
+        ]);
+
+        $fileName = '清单进度_' . Support::safeFileSegment((string) $project['project_name']) . '_' . Support::nowLocal('Ymd') . '.xlsx';
+        Support::audit($this->context->db, 'material.tender.boq.progress.export', 'Export ' . count($detailRows) . ' row(s).');
+
+        return PluginResponse::download(
+            $fileName,
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            $body
+        );
+    }
+
+    /** 备份为 JSON：自包含项目名与量价，用于换机/回滚，不做服务端快照。 */
+    private function backupBoqProgress(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        $project = $this->context->requireCurrentProject();
+        $projectId = (int) $project['project_id'];
+
+        $payload = $this->boqProgress->backup($projectId, (string) $project['project_name']);
+        $fileName = '清单进度备份_' . Support::safeFileSegment((string) $project['project_name']) . '_' . Support::nowLocal('Ymd_His') . '.json';
+        Support::audit($this->context->db, 'material.tender.boq.progress.backup', 'Backup ' . $payload['count'] . ' row(s).');
+
+        return PluginResponse::download(
+            $fileName,
+            'application/json',
+            (string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)
+        );
+    }
+
+    /**
+     * 从 JSON 备份恢复：只回写完成度、计划、备注，绝不改清单编码/名称/数量/单价。
+     */
+    private function restoreBoqProgress(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'edit_tender_list');
+        $projectId = $this->currentProjectId();
+
+        $files = $input['_files'] ?? null;
+        $file = is_array($files) ? ($files['progress_file'] ?? null) : null;
+        if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            throw new HttpException('请选择要恢复的 JSON 备份文件。', 422);
+        }
+        $temporaryPath = (string) ($file['tmp_name'] ?? '');
+        if ($temporaryPath === '' || !is_uploaded_file($temporaryPath)) {
+            throw new HttpException('上传文件校验失败，请重新选择。', 422);
+        }
+        $raw = (string) file_get_contents($temporaryPath);
+        $payload = json_decode($raw, true);
+        if (!is_array($payload)) {
+            throw new HttpException('备份文件不是合法的 JSON。', 422);
+        }
+
+        $result = $this->boqProgress->restore($projectId, $payload, $this->userId());
+
+        Support::audit(
+            $this->context->db,
+            'material.tender.boq.progress.restore',
+            'Restore: matched ' . $result['matched'] . ', updated ' . $result['updated']
+                . ', skipped ' . $result['skipped'] . ', missing ' . $result['missing'] . '.'
+        );
+        Support::flash(sprintf(
+            '恢复完成：匹配 %d 条，更新 %d 条，跳过 %d 条，未在本项目找到 %d 条。',
+            $result['matched'],
+            $result['updated'],
+            $result['skipped'],
+            $result['missing']
+        ), $result['missing'] > 0 ? 'warning' : 'success');
+
+        return PluginResponse::redirect('?page=boq-progress');
+    }
+
+    /** 局部保存失败的回执，格式与成功一致，前端只需读 ok。 */
+    private function progressErrorJson(string $message): PluginResponse
+    {
+        return PluginResponse::raw(
+            (string) json_encode(['ok' => false, 'message' => $message], JSON_UNESCAPED_UNICODE),
+            'application/json; charset=utf-8',
+            ['Cache-Control' => 'private, no-store']
+        );
+    }
+
+    /**
+     * 给前端重算用的统计包：全项目 + 各专业 + 各分组（键为「专业|分组路径」）。
+     * 口径与后端完全同源，前端不再自算百分比。
+     */
+    private function progressStatsPayload(array $board): array
+    {
+        $disciplines = [];
+        $groups = [];
+        foreach ($board['disciplines'] as $discipline) {
+            $disciplines[$discipline['code']] = $this->progressStatsScalar($discipline['stats']);
+            foreach ($discipline['groups'] as $group) {
+                $groups[$discipline['code'] . '|' . $group['path']] = $this->progressStatsScalar($group['stats']);
+            }
+        }
+
+        return [
+            'overall' => $this->progressStatsScalar($board['overall']),
+            'disciplines' => $disciplines,
+            'groups' => $groups,
+        ];
+    }
+
+    private function progressStatsScalar(array $stats): array
+    {
+        return [
+            'items' => $stats['items'],
+            'wavg' => $stats['wavg'],
+            'avg' => $stats['avg'],
+            'countWavg' => $stats['countWavg'],
+            'target' => $stats['target'],
+            'done' => $stats['done'],
+            'doing' => $stats['doing'],
+            'todo' => $stats['todo'],
+            'overdue' => $stats['overdue'],
+            'lagging' => $stats['lagging'],
+            'unplanned' => $stats['unplanned'],
+            'amount' => round($stats['amount'], 2),
+            'doneAmount' => round($stats['doneAmount'], 2),
+        ];
     }
 
     private function deleteBoqItem(array $input): PluginResponse
@@ -2286,6 +2734,8 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
                 && Support::hasPermission($this->context->db, 'view_projects'),
             'costSummary' => Support::hasPermission($this->context->db, 'view_tenders')
                 && Support::hasPermission($this->context->db, 'view_projects'),
+            'boqProgress' => Support::hasPermission($this->context->db, 'view_tenders')
+                && Support::hasPermission($this->context->db, 'view_projects'),
         ];
     }
 
@@ -2313,6 +2763,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             ['supplierMaterials', 'supplier-materials', '供应商材料', '▱', 'supply', 30],
             ['quotations', 'quotations', '供应商报价', '￥', 'supply', 40],
             ['tenders', 'tender-list', '招标清单', '☷', 'projects', 30],
+            ['boqProgress', 'boq-progress', '清单进度', '◔', 'projects', 40],
             ['demandSummary', 'demand-summary', '子材料数量汇总', '⇲', 'estimates', 20],
             ['costSummary', 'material-cost-summary', '材料成本汇总', '⌗', 'estimates', 25],
             ['estimates', 'estimates', '材料测算', '∑', 'estimates', 30],

@@ -2257,6 +2257,72 @@ materialTestCheck(
     str_contains($costSummaryHtml, '材料成本汇总') && str_contains($costSummaryHtml, '材料维度成本汇总'),
     'Dedicated cost summary page should render its heading and the material-dimension summary table.'
 );
+// 2026-12-16: 搜索与导出。搜索按编码/名称/分类/单位匹配，合计与未组价计数同步收窄；
+// 导出列与页面一致，筛选条件同时带进文件与审计。
+$costSummaryByCode = $boqService->materialSummary(1, '', mb_strtolower((string) $m2MaterialCode));
+materialTestCheck(
+    count($costSummaryByCode['rows']) === 1
+        && (int) $costSummaryByCode['rows'][0]['material_id'] === $m2MaterialId,
+    'Cost summary search must match the material code and keep only that material row.'
+);
+$costSummaryByCategory = $boqService->materialSummary(1, '', '不存在-zzz');
+materialTestCheck(
+    $costSummaryByCategory['rows'] === []
+        && $costSummaryByCategory['totals']['income'] === 0.0
+        && $costSummaryByCategory['unpriced_count'] === 0,
+    'Cost summary search must return an empty result with zeroed totals when nothing matches.'
+);
+$costSummarySearchPage = $plugin->dispatch('material-cost-summary', ['search' => (string) $m2MaterialCode]);
+$costSummarySearchHtml = renderMaterialTestView($costSummarySearchPage);
+materialTestCheck(
+    str_contains($costSummarySearchHtml, 'name="search"')
+        && str_contains($costSummarySearchHtml, 'value="material.cost_summary.export"')
+        && str_contains($costSummarySearchHtml, '清除筛选'),
+    'Cost summary page must expose the search box, the export action and a reset link.'
+);
+materialTestCheck(
+    !str_contains($costSummaryHtml, '<h2>筛选</h2>')
+        && str_contains($costSummaryHtml, 'class="toolbar" role="search"')
+        && substr_count($costSummaryHtml, 'class="panel"') === 1,
+    'Cost summary filters must live inside the summary panel instead of a separate filter block.'
+);
+materialTestCheck(
+    str_contains($costSummarySearchHtml, '1 条材料'),
+    'Cost summary search must narrow the rendered rows to the matched material.'
+);
+$costSummaryMissHtml = renderMaterialTestView(
+    $plugin->dispatch('material-cost-summary', ['search' => '不存在-zzz'])
+);
+materialTestCheck(
+    str_contains($costSummaryMissHtml, '没有匹配的材料')
+        && !str_contains($costSummaryMissHtml, 'class="badge badge-warning"'),
+    'Cost summary search must show a clear empty state instead of stale rows when nothing matches.'
+);
+$costSummaryExport = $plugin->dispatch('cost_summary.export', ['search' => (string) $m2MaterialCode]);
+materialTestCheck(
+    $costSummaryExport->type === 'download'
+        && str_contains((string) ($costSummaryExport->data['content_type'] ?? ''), 'spreadsheetml')
+        && preg_match('/_材料成本汇总_.+_\d{8}_\d+\.xlsx$/u', (string) ($costSummaryExport->data['filename'] ?? '')) === 1,
+    'Cost summary export must produce an .xlsx download named after the filter, the page and the date.'
+);
+$costSummarySheetXml = materialTestXlsxSheet($costSummaryExport);
+materialTestCheck(
+    str_contains($costSummarySheetXml, '材料成本汇总')
+        && str_contains($costSummarySheetXml, '材料编码')
+        && str_contains($costSummarySheetXml, '合计')
+        && str_contains($costSummarySheetXml, '<f>SUM(G')
+        && !str_contains($costSummarySheetXml, '不存在-zzz'),
+    'Cost summary export must reuse the page columns, append a highlighted totals row with SUM formulas, and skip unmatched rows.'
+);
+materialTestCheck(
+    (int) $db->query("SELECT COUNT(*) FROM audit_logs WHERE action = 'material.cost_summary.export'")->fetchColumn() >= 1,
+    'Cost summary exports must write an audit entry.'
+);
+$registryCostSummaryExport = $registry->dispatch('POST', 'material.cost_summary.export', []);
+materialTestCheck(
+    $registryCostSummaryExport instanceof PluginResponse && $registryCostSummaryExport->type === 'download',
+    'Cost summary export must be registered as a plugin route in its manifest.'
+);
 $estimateHtml = renderMaterialTestView($estimatePage);
 materialTestCheck(
     str_contains($estimateHtml, '快速录入')
@@ -2506,9 +2572,26 @@ materialTestCheck(
         && str_contains($templateSheetXml, '清单序号')
         && str_contains($templateSheetXml, '项目编码')
         && str_contains($templateSheetXml, '工作内容描述')
+        && str_contains($templateSheetXml, '分组')
         && $boqService->disciplineForSheetName('装饰工程分部分项') === 'decor'
         && $boqService->disciplineForSheetName('电气工程分部分项') === 'elec',
     'The import template must ship one 分部分项 sheet per discipline with the exact parse headers.'
+);
+
+// 模板新增「分组」列后，导入必须真正写入 group_path：显式值优先，空单元格继承上一行。
+$groupParsed = $boqService->parse(
+    "清单序号\t项目编码\t项目名称\t工作内容描述\t计量单位\t数量\t综合单价\t分组\t备注\n"
+    . "1\tZ011601001001\t砖砌体拆除\t\tm^2\t12.5\t86.50\t二层 / 拆除工程\t\n"
+    . "2\tZ011602001001\t墙面抹灰\t\tm^2\t30\t25.00\t\t\n"
+    . "3\tZ011603001001\t地面找平\t\tm^2\t8\t18.00\t三层/地面工程\t\n"
+);
+$groupItems = $groupParsed['items'];
+materialTestCheck(
+    count($groupItems) === 3
+        && $groupItems[0]['group_path'] === '二层 / 拆除工程'
+        && $groupItems[1]['group_path'] === '二层 / 拆除工程'
+        && $groupItems[2]['group_path'] === '三层 / 地面工程',
+    'The 分组 column must land in group_path and blank cells must inherit the previous group.'
 );
 
 // 主题约束：弹层样式必须走 token，暗黑模式下不允许出现写死的浅色底/边框。

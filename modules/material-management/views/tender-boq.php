@@ -48,6 +48,9 @@ $amountPercent = $allAmount > 0 ? ($linkedAmount / $allAmount * 100) : 0;
             每个清单项对应一个<b>父材料</b>：清单数量就是父材料数量，做法与损耗在该材料的 BOM 里，不做换算。
             材料单位必须与清单单位一致，否则不予关联。
         </p>
+        <p class="muted">
+            形象进度请到<a href="?page=boq-progress">清单进度驱动器</a>：按同一套分组看双口径完成度与计划对比，与工程消项分开记。
+        </p>
     </div>
 </section>
 
@@ -128,15 +131,24 @@ $amountPercent = $allAmount > 0 ? ($linkedAmount / $allAmount * 100) : 0;
         <span class="muted"><?= count($items) ?> 项 · 合价 <?= $escape(number_format((float) $totals['total'], 2)) ?> 元</span>
     </div>
 
-    <form method="get" class="inline-form" style="margin-bottom:12px">
-        <input type="hidden" name="page" value="tender-list">
-        <label>按专业筛选<?= $renderDisciplineSelect($disciplines, $filterDiscipline !== '' ? $filterDiscipline : null, true, 'discipline') ?></label>
-        <button class="button button-secondary" type="submit">筛选</button>
-    </form>
+    <div class="toolbar boq-filter-bar" role="search" aria-label="搜索与筛选清单">
+        <label class="search-field">
+            <span class="sr-only">搜索清单项或材料</span>
+            <input type="search" data-boq-filter placeholder="搜索编码 / 名称 / 父材料 / 分组 / 备注" autocomplete="off" spellcheck="false">
+        </label>
+        <form method="get">
+            <input type="hidden" name="page" value="tender-list">
+            <label>按专业筛选<?= $renderDisciplineSelect($disciplines, $filterDiscipline !== '' ? $filterDiscipline : null, true, 'discipline') ?></label>
+            <button class="button button-secondary" type="submit">筛选</button>
+        </form>
+        <button class="button button-quiet" type="button" data-boq-filter-clear hidden>清除</button>
+        <span class="toolbar-count" data-boq-filter-count></span>
+    </div>
 
     <?php if ($items === []): ?>
         <p class="empty-state">当前项目尚无招标清单。可上传甲方导出的 xlsx，或手工录入。</p>
     <?php endif; ?>
+    <p class="empty-state" data-boq-empty hidden>没有匹配的清单项：换一个关键词，或点「清除」看全部。</p>
 
     <?php foreach ($totals['rows'] as $row): ?>
         <?php
@@ -187,14 +199,17 @@ $amountPercent = $allAmount > 0 ? ($linkedAmount / $allAmount * 100) : 0;
                         }
                         ?>
                         <tbody>
-                            <tr class="group-row">
+                            <tr class="group-row" data-boq-group="<?= $escape($groupPath === '' ? '未分组' : $groupPath) ?>">
                                 <th colspan="<?= $canEdit ? 12 : 11 ?>">
                                     <?= $escape($groupPath === '' ? '未分组' : $groupPath) ?>
-                                    <span class="muted"><?= count($groupItems) ?> 项 · 小计 <?= $escape(number_format($groupAmount, 2)) ?></span>
+                                    <span class="muted" data-boq-group-meta><?= count($groupItems) ?> 项 · 小计 <?= $escape(number_format($groupAmount, 2)) ?></span>
                                 </th>
                             </tr>
                             <?php foreach ($groupItems as $item): ?>
-                                <tr data-boq-row="<?= (int) $item['boq_item_id'] ?>">
+                                <?php $lineAmount = (float) $item['quantity'] * (float) $item['unit_price']; ?>
+                                <tr data-boq-row="<?= (int) $item['boq_item_id'] ?>"
+                                    data-boq-amount="<?= sprintf('%.4F', $lineAmount) ?>"
+                                    data-boq-material="<?= $item['material_id'] !== null ? $escape($item['material_code'] . ' ' . $item['material_name'] . ' ' . $item['material_unit']) : '' ?>">
                                     <td><?= (int) $item['seq_no'] ?></td>
                                     <td><code><?= $escape($item['item_code']) ?></code></td>
                                     <td><strong><?= $escape($item['item_name']) ?></strong></td>

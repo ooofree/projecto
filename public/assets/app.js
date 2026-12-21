@@ -2759,3 +2759,94 @@ for (const search of document.querySelectorAll('[data-list-search]')) {
         }
     });
 })();
+
+// 招标清单检索框：输入即过滤（编码 / 名称 / 父材料 / 分组 / 备注），只在本地隐藏行，不改数据、不刷新。
+(() => {
+    const panel = document.querySelector('[data-boq-autosave]');
+    const input = document.querySelector('[data-boq-filter]');
+    if (!panel || !input) return;
+
+    const rows = [...panel.querySelectorAll('tr[data-boq-row]')];
+    if (!rows.length) return;
+
+    const clearBtn = document.querySelector('[data-boq-filter-clear]');
+    const countNode = document.querySelector('[data-boq-filter-count]');
+    const emptyNode = panel.querySelector('[data-boq-empty]');
+    const amountFormat = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    // 一次性建索引：清单行自身的列文本 + 分组名 + 专业名 + 父材料编码/名称/单位。
+    rows.forEach(row => {
+        const parts = [];
+        const card = row.closest('details');
+        const discipline = card ? card.querySelector('summary strong') : null;
+        const groupRow = row.closest('tbody') ? row.closest('tbody').querySelector('.group-row') : null;
+        if (discipline) parts.push(discipline.textContent);
+        if (groupRow && groupRow.dataset.boqGroup) parts.push(groupRow.dataset.boqGroup);
+        if (row.dataset.boqMaterial) parts.push(row.dataset.boqMaterial);
+        [...row.cells].forEach(cell => {
+            if (cell.hasAttribute('data-boq-cell') || cell.querySelector('[data-boq-edit]')) return;
+            parts.push(cell.textContent);
+        });
+        row.dataset.boqSearch = parts.join(' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    });
+
+    const apply = () => {
+        const keyword = input.value.trim().toLowerCase();
+        const active = keyword !== '';
+        let hits = 0;
+
+        rows.forEach(row => {
+            const hit = !active || row.dataset.boqSearch.includes(keyword);
+            row.hidden = !hit;
+            if (hit) hits += 1;
+        });
+
+        // 分组小计始终按当前可见行重算，筛选后行与小计对得上。
+        panel.querySelectorAll('tbody').forEach(body => {
+            const groupRow = body.querySelector('.group-row');
+            if (!groupRow) return;
+            const visible = [...body.querySelectorAll('tr[data-boq-row]')].filter(row => !row.hidden);
+            groupRow.hidden = visible.length === 0;
+            const meta = groupRow.querySelector('[data-boq-group-meta]');
+            if (meta) {
+                const sum = visible.reduce((total, row) => total + (parseFloat(row.dataset.boqAmount) || 0), 0);
+                meta.textContent = visible.length + ' 项 · 小计 ' + amountFormat.format(sum);
+            }
+        });
+
+        panel.querySelectorAll('details.record-card').forEach(card => {
+            const anyVisible = [...card.querySelectorAll('tr[data-boq-row]')].some(row => !row.hidden);
+            if (active) {
+                if (card.dataset.boqOpenBefore === undefined) card.dataset.boqOpenBefore = card.open ? '1' : '0';
+                card.hidden = !anyVisible;
+                if (anyVisible) card.open = true;
+            } else {
+                card.hidden = false;
+                if (card.dataset.boqOpenBefore !== undefined) {
+                    card.open = card.dataset.boqOpenBefore === '1';
+                    delete card.dataset.boqOpenBefore;
+                }
+            }
+        });
+
+        if (emptyNode) emptyNode.hidden = !(active && hits === 0);
+        if (clearBtn) clearBtn.hidden = !active;
+        if (countNode) countNode.textContent = active ? '命中 ' + hits + ' / ' + rows.length + ' 项' : '';
+    };
+
+    input.addEventListener('input', apply);
+    input.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && input.value !== '') {
+            input.value = '';
+            apply();
+        }
+    });
+    if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+            input.value = '';
+            apply();
+            input.focus();
+        });
+    }
+    apply();
+})();
