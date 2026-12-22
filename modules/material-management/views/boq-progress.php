@@ -374,7 +374,7 @@ foreach ($board['disciplines'] as $discipline) {
     <form method="post">
         <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
         <input type="hidden" name="action" value="material.tender.boq.progress.image_export">
-        <div style="padding:var(--space-4);display:grid;gap:var(--space-3);min-width:340px">
+        <div style="padding:var(--space-4);display:grid;gap:var(--space-3);min-width:min(340px,84vw)">
             <h3 style="margin:0">导出形象进度确认单</h3>
             <label>起始日期<input type="date" name="from" value="<?= $escape(substr((string) $board['today'], 0, 7) . '-01') ?>"></label>
             <label>截止日期<input type="date" name="to" value="<?= $escape((string) $board['today']) ?>"></label>
@@ -391,7 +391,7 @@ foreach ($board['disciplines'] as $discipline) {
     <form method="post" data-plan-form>
         <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
         <input type="hidden" name="action" value="material.tender.boq.progress.plan">
-        <div style="padding:var(--space-4);display:grid;gap:var(--space-3);min-width:380px">
+        <div style="padding:var(--space-4);display:grid;gap:var(--space-3);min-width:min(380px,84vw)">
             <div>
                 <h3 style="margin:0 0 4px">按分组排期</h3>
                 <p class="muted" style="margin:0">一次给整组下发计划起止，只改计划日期，不动完成度和备注。</p>
