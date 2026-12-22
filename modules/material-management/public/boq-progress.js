@@ -30,13 +30,49 @@
     const nowText = () => new Date().toLocaleTimeString('zh-CN', { hour12: false });
 
     // ---- 1. 折叠 ----
-    const setGroupOpen = (card, open) => {
+    // 状态记忆：按项目存在 localStorage，刷新/筛选返回后保持用户上次的开合。
+    // 只记「用户动过手」的分组，没动过的走服务端默认（统一收起）。
+    const FOLD_KEY = 'boq-progress:fold:v1:' + num(config.projectId || 0);
+    const readFolds = () => {
+        try {
+            const raw = window.localStorage.getItem(FOLD_KEY);
+            const parsed = raw ? JSON.parse(raw) : null;
+            return parsed && typeof parsed === 'object' ? parsed : {};
+        } catch (error) {
+            return {};
+        }
+    };
+    const folds = readFolds();
+    const writeFolds = () => {
+        try {
+            window.localStorage.setItem(FOLD_KEY, JSON.stringify(folds));
+        } catch (error) {
+            /* 隐私模式下写不进去就算了，不影响页面 */
+        }
+    };
+    const scopeOf = (card) => card.dataset.scope || card.dataset.group || '';
+
+    const setGroupOpen = (card, open, remember = true) => {
         card.dataset.open = open ? '1' : '0';
         const head = card.querySelector('[data-group-toggle]');
         if (head) {
             head.setAttribute('aria-expanded', open ? 'true' : 'false');
         }
+        if (remember) {
+            folds[scopeOf(card)] = open ? 1 : 0;
+            writeFolds();
+        }
     };
+
+    // 筛选视图由服务端统一展开（要能看见结果），此时不套用记忆、也不写入记忆。
+    if (!config.filterActive) {
+        document.querySelectorAll('[data-group-card]').forEach((card) => {
+            const remembered = folds[scopeOf(card)];
+            if (remembered === 0 || remembered === 1) {
+                setGroupOpen(card, remembered === 1, false);
+            }
+        });
+    }
 
     document.querySelectorAll('[data-group-toggle]').forEach((head) => {
         const card = head.closest('[data-group-card]');
@@ -416,6 +452,17 @@
             event.returnValue = '';
         }
     });
+
+    // ---- 4b. 形象进度确认单：先选期间再导出 ----
+    const imageExportDialog = document.querySelector('[data-image-export-dialog]');
+    if (imageExportDialog && typeof imageExportDialog.showModal === 'function') {
+        document.querySelectorAll('[data-image-export-open]').forEach((button) => {
+            button.addEventListener('click', () => imageExportDialog.showModal());
+        });
+        imageExportDialog.querySelectorAll('[data-image-export-close]').forEach((button) => {
+            button.addEventListener('click', () => imageExportDialog.close());
+        });
+    }
 
     // ---- 5. 批量排期弹窗 ----
     const planDialog = document.querySelector('[data-plan-dialog]');

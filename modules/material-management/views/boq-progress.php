@@ -142,6 +142,8 @@ foreach ($board['disciplines'] as $discipline) {
         <button class="button button-secondary" type="button" data-plan-open>按分组排期</button>
     <?php endif; ?>
 
+    <button class="button button-secondary" type="button" data-image-export-open>导出形象进度单</button>
+
     <form method="post">
         <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
         <input type="hidden" name="action" value="material.tender.boq.progress.export">
@@ -209,7 +211,9 @@ foreach ($board['disciplines'] as $discipline) {
             <?php
             $stats = $group['stats'];
             $scope = 'group:' . $discipline['code'] . '|' . $group['path'];
-            $open = $showAllGroups || $stats['doing'] > 0;
+            // 默认统一收起（不再按「有没有进行中」各开一半）；筛选时统一展开看结果。
+            // 用户手动开合的记忆由前端按项目存在浏览器里，刷新后原样恢复。
+            $open = $showAllGroups;
             ?>
             <div class="boqprog-group" data-group-card
                  data-scope="<?= $escape($scope) ?>"
@@ -366,6 +370,22 @@ foreach ($board['disciplines'] as $discipline) {
     </section>
 <?php endforeach; ?>
 
+<dialog class="edit-dialog" data-image-export-dialog>
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+        <input type="hidden" name="action" value="material.tender.boq.progress.image_export">
+        <div style="padding:var(--space-4);display:grid;gap:var(--space-3);min-width:340px">
+            <h3 style="margin:0">导出形象进度确认单</h3>
+            <label>起始日期<input type="date" name="from" value="<?= $escape(substr((string) $board['today'], 0, 7) . '-01') ?>"></label>
+            <label>截止日期<input type="date" name="to" value="<?= $escape((string) $board['today']) ?>"></label>
+            <div class="dialog-actions">
+                <button class="button button-quiet" type="button" data-image-export-close>取消</button>
+                <button class="button button-primary" type="submit">导出</button>
+            </div>
+        </div>
+    </form>
+</dialog>
+
 <?php if ($canEdit): ?>
 <dialog class="edit-dialog" data-plan-dialog>
     <form method="post" data-plan-form>
@@ -403,6 +423,9 @@ foreach ($board['disciplines'] as $discipline) {
     'action' => 'material.tender.boq.progress',
     'csrf' => $csrfToken,
     'groups' => $groupOptions,
+    // 折叠状态的记忆按项目分键；筛选视图由服务端统一展开，前端不再套用记忆。
+    'projectId' => (int) ($currentProject['project_id'] ?? 0),
+    'filterActive' => $showAllGroups,
 ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <?php endif; ?>
 

@@ -9,6 +9,28 @@ $currentProjectId = is_array($currentProject) ? (int) $currentProject['project_i
 $projectProgress = is_array($projectProgress ?? null) ? $projectProgress : [];
 $todayDate = \ProjectO\Support::nowLocal('Y-m-d');
 
+if (!function_exists('project_settings_json')) {
+    /**
+     * 「项目设置」对话框的初始值：基础信息 + 参建单位 + 施工地址。
+     * 走 JSON 属性而不是给每个项目渲染一份表单，项目多了也不会撑页面。
+     */
+    function project_settings_json(array $project): string
+    {
+        $payload = [
+            'project_id' => (int) ($project['project_id'] ?? 0),
+            'project_name' => (string) ($project['project_name'] ?? ''),
+            'start_date' => (string) ($project['start_date'] ?? ''),
+            'end_date' => (string) ($project['end_date'] ?? ''),
+            'status' => (string) ($project['status'] ?? 'planning'),
+        ];
+        foreach (\ProjectO\Modules\ProjectFoundation\ProjectService::PROFILE_FIELDS as $column => $label) {
+            $payload[$column] = (string) ($project[$column] ?? '');
+        }
+
+        return (string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+}
+
 if (!function_exists('project_progress_card_meta')) {
     /**
      * Card-level closeout progress: quantity-weighted verified vs effective
@@ -246,6 +268,16 @@ $cockpitToneClass = static function (string $tone): string {
 ?>
 
 <?php if ($cockpitProject !== null): ?>
+    <?php
+    // 参建单位与地址：有值才显示，不占位、不加解释文案。
+    $cockpitParties = [];
+    foreach (\ProjectO\Modules\ProjectFoundation\ProjectService::PROFILE_FIELDS as $profileColumn => $profileLabel) {
+        $profileValue = trim((string) ($cockpitProject[$profileColumn] ?? ''));
+        if ($profileValue !== '') {
+            $cockpitParties[] = $profileLabel . '：' . $profileValue;
+        }
+    }
+    ?>
     <section class="home-cockpit" aria-labelledby="cockpit-title">
         <div class="cockpit-head">
             <div>
@@ -257,7 +289,13 @@ $cockpitToneClass = static function (string $tone): string {
                     <?= $escape($cockpitProject['start_date'] ?: '未设开始') ?> 至 <?= $escape($cockpitProject['end_date'] ?: '未设结束') ?>
                     <span class="cockpit-meta-sep">·</span> 当前工作区
                 </p>
+                <?php if ($cockpitParties !== []): ?>
+                    <p class="muted cockpit-parties"><?= $escape(implode(' · ', $cockpitParties)) ?></p>
+                <?php endif; ?>
             </div>
+            <?php if ($canCreate && !$archivedView): ?>
+                <button class="button button-secondary" type="button" data-project-settings data-project="<?= $escape(project_settings_json($cockpitProject)) ?>">项目设置</button>
+            <?php endif; ?>
         </div>
 
         <div class="cockpit-grid">
@@ -510,6 +548,9 @@ $cockpitToneClass = static function (string $tone): string {
                                 <button class="linkbtn linkbtn-quiet" type="submit">删除 / 归档</button>
                             </form>
                         <?php endif; ?>
+                        <?php if (!$archivedView && $canCreate): ?>
+                            <button class="linkbtn linkbtn-quiet" type="button" data-project-settings data-project="<?= $escape(project_settings_json($project)) ?>">设置</button>
+                        <?php endif; ?>
                     </div>
                 </article>
             <?php endforeach; ?>
@@ -520,5 +561,49 @@ $cockpitToneClass = static function (string $tone): string {
         <a class="archive-link" href="?page=projects<?= $archivedView ? '' : '&archived=1' ?>"><?= $archivedView ? '返回项目列表 →' : '查看已归档项目 →' ?></a>
     </div>
 </section>
+<?php if ($canCreate): ?>
+    <dialog class="edit-dialog project-settings-dialog" id="project-settings-dialog" aria-labelledby="project-settings-title">
+        <div class="dialog-heading">
+            <div>
+                <h2 id="project-settings-title">项目设置</h2>
+                <p class="muted">参建单位与施工地址用于形象进度确认单等对外文件的抬头。</p>
+            </div>
+            <button class="button button-quiet" type="button" data-dialog-close aria-label="关闭">关闭</button>
+        </div>
+        <form method="post" action="" class="form-grid project-settings-form" data-project-settings-form>
+            <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+            <input type="hidden" name="action" value="project.settings">
+            <input type="hidden" name="project_id" value="" data-field="project_id">
+            <label class="field-wide">项目名称 *<input name="project_name" maxlength="255" required data-field="project_name"></label>
+            <label>开始日期<input type="date" name="start_date" data-field="start_date"></label>
+            <label>结束日期<input type="date" name="end_date" data-field="end_date"></label>
+            <label class="field-wide">项目状态
+                <select name="status" data-field="status">
+                    <option value="planning">计划中</option>
+                    <option value="ongoing">进行中</option>
+                    <option value="completed">已完成</option>
+                    <option value="on-hold">已暂停</option>
+                </select>
+            </label>
+            <label class="field-wide">建设单位<input name="client_name" maxlength="255" data-field="client_name" placeholder="如：杭州九鑫投资有限公司"></label>
+            <label class="field-wide">施工单位<input name="contractor_name" maxlength="255" data-field="contractor_name" placeholder="如：杭州时代建设有限公司"></label>
+            <label class="field-wide">监理单位<input name="supervisor_name" maxlength="255" data-field="supervisor_name" placeholder="如：浙江工业大学工程建设管理有限公司"></label>
+            <label class="field-wide">设计、多媒体单位<input name="designer_name" maxlength="255" data-field="designer_name" placeholder="如：浙江省通信产业服务有限公司"></label>
+            <label class="field-wide">施工地址<input name="site_address" maxlength="255" data-field="site_address" placeholder="如：杭海金座3幢2层公共服务空间"></label>
+            <div class="field-wide dialog-actions">
+                <button class="button button-secondary" type="button" data-dialog-close>取消</button>
+                <button class="button button-primary" type="submit">保存设置</button>
+            </div>
+        </form>
+    </dialog>
+<?php endif; ?>
+
 <p class="footer-note"><span>Project O · 项目工作台</span><span>项目状态及日期来自项目基础信息；报表为当前可见项目的实时统计。</span></p>
-<?php $content = ob_get_clean(); require dirname(__DIR__, 3) . '/views/layout.php'; ?>
+<?php $content = ob_get_clean(); ?>
+<?php
+$pageScripts = [[
+    'module' => 'project.foundation',
+    'file' => 'projects.js',
+    'version' => (string) filemtime(dirname(__DIR__) . '/public/projects.js'),
+]];
+require dirname(__DIR__, 3) . '/views/layout.php'; ?>

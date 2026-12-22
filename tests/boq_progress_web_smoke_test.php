@@ -205,6 +205,37 @@ $export = boqSmokeSubmit($db, 'boq-progress', [
 boqSmokeCheck(str_starts_with($export, "PK"), '导出应为 xlsx（zip 头 PK），实际：' . mb_substr($export, 0, 20));
 echo "PASS  POST 导出 xlsx（分组 + 明细）\n";
 
+// ---- POST：导出形象进度确认单（金额加权口径，版式对齐施工日志里的确认单） ----
+$imageExport = boqSmokeSubmit($db, 'boq-progress', [
+    'action' => 'material.tender.boq.progress.image_export',
+    'from' => '2026-10-27',
+    'to' => '2026-11-25',
+]);
+boqSmokeCheck(str_starts_with($imageExport, "PK"), '形象进度单应为 xlsx（zip 头 PK），实际：' . mb_substr($imageExport, 0, 20));
+$tmpImage = tempnam(sys_get_temp_dir(), 'image-progress-');
+file_put_contents($tmpImage, $imageExport);
+$zip = new ZipArchive();
+boqSmokeCheck($zip->open($tmpImage) === true, '形象进度单应是可解包的 zip。');
+$sheetXml = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+$zip->close();
+@unlink($tmpImage);
+foreach ([
+    '2026年10月27日—2026年11月25日形象进度确认单',
+    '工程名称：冒烟项目',
+    '序号',
+    '形象进度',
+    '备注',
+    '完成85%', // 墙面工程：10000×100% + 30000×80% = 85%
+    '监理单位：',
+    '审核意见：',
+    '签字/盖章：',
+    '日期：2026年11月25日',
+] as $needle) {
+    boqSmokeCheck(str_contains($sheetXml, $needle), '形象进度单应包含「' . $needle . '」。');
+}
+boqSmokeCheck(str_contains($sheetXml, '<mergeCell ref="A1:E1"/>'), '标题应合并 A1:E1。');
+echo "PASS  POST 导出形象进度确认单（金额加权 + 五列表 + 监理签字区）\n";
+
 // ---- POST：备份 JSON ----
 $backup = boqSmokeSubmit($db, 'boq-progress', ['action' => 'material.tender.boq.progress.backup']);
 $backupPayload = json_decode($backup, true);

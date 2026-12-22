@@ -43,6 +43,7 @@ final class ProjectFoundationPlugin implements PluginInterface, ServicePublisher
             'select' => $this->select($input),
             'project.delete' => $this->deleteProject($input),
             'project.restore' => $this->restoreProject($input),
+            'project.settings' => $this->saveProjectSettings($input),
             'spaces' => $this->spacesIndex($input),
             'space.save' => $this->saveSpace($input),
             'space.delete' => $this->deleteSpace($input),
@@ -351,6 +352,37 @@ final class ProjectFoundationPlugin implements PluginInterface, ServicePublisher
         Support::flash('项目已恢复，请在项目列表中重新进入。');
 
         return PluginResponse::redirect('?page=projects&archived=1');
+    }
+
+    /**
+     * 项目设置：基础信息 + 参建单位 + 施工地址。
+     * 权限沿用 create_projects（同一类「建档/改档」动作），不新增权限项，
+     * 免得已配置的角色因为缺新权限被锁在门外。
+     */
+    private function saveProjectSettings(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_projects');
+        Support::requirePermission($this->context->db, 'create_projects');
+        $projectId = $this->requiredId($input, 'project_id', '项目');
+        $profile = [];
+        foreach (ProjectService::PROFILE_FIELDS as $column => $label) {
+            $value = $input[$column] ?? null;
+            $profile[$column] = is_string($value) ? $value : '';
+        }
+        $this->transaction(function () use ($input, $projectId, $profile): void {
+            $this->projects->update(
+                $projectId,
+                (string) ($input['project_name'] ?? ''),
+                isset($input['start_date']) && is_string($input['start_date']) ? $input['start_date'] : null,
+                isset($input['end_date']) && is_string($input['end_date']) ? $input['end_date'] : null,
+                (string) ($input['status'] ?? ''),
+                $profile
+            );
+            Support::audit($this->context->db, 'project.settings', 'Updated project settings for ' . $projectId . '.');
+        });
+        Support::flash('项目设置已保存。');
+
+        return PluginResponse::redirect('?page=projects');
     }
 
     private function userId(): int

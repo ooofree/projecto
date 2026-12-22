@@ -11,6 +11,15 @@ use Throwable;
 final class ProjectService
 {
     private const STATUSES = ['planning', 'ongoing', 'completed', 'on-hold'];
+
+    /** 项目档案里的参建单位与地址：列名 => 中文标签，顺序即表单顺序。 */
+    public const PROFILE_FIELDS = [
+        'client_name' => '建设单位',
+        'contractor_name' => '施工单位',
+        'supervisor_name' => '监理单位',
+        'designer_name' => '设计、多媒体单位',
+        'site_address' => '施工地址',
+    ];
     private ProjectArchiveService $archive;
 
     public function __construct(private readonly PDO $db)
@@ -20,7 +29,9 @@ final class ProjectService
 
     public function list(bool $archivedOnly = false): array
     {
-        $sql = 'SELECT p.project_id, p.project_name, p.start_date, p.end_date, p.status
+        // p.* 而不是逐列列举：项目档案列（参建单位、施工地址）随迁移增删，
+        // 让读取端自动跟上，也不必每加一列就改一遍 SELECT 与所有测试夹具。
+        $sql = 'SELECT p.*
              FROM Projects p
              WHERE ' . ($archivedOnly ? 'EXISTS' : 'NOT EXISTS') . ' (
                  SELECT 1 FROM project_foundation_archive_records a
@@ -64,10 +75,81 @@ final class ProjectService
         return (int) $this->db->lastInsertId();
     }
 
+    /**
+     * 项目设置保存：基础信息（名称/工期/状态）与参建单位、施工地址一次写完。
+     * 只更新 Projects 自身的档案列，不碰任何业务表。
+     */
+    public function update(
+        int $projectId,
+        string $name,
+        ?string $startDate,
+        ?string $endDate,
+        string $status,
+        array $profile
+    ): void {
+        $name = trim($name);
+        if ($name === '' || mb_strlen($name) > 255) {
+            throw new HttpException('项目名称不能为空，且不能超过 255 个字符。', 422);
+        }
+
+        $startDate = $this->normalizeDate($startDate, 'start date');
+        $endDate = $this->normalizeDate($endDate, 'end date');
+        if ($startDate !== null && $endDate !== null && $startDate > $endDate) {
+            throw new HttpException('开始日期不能晚于结束日期。', 422);
+        }
+        if (!in_array($status, self::STATUSES, true)) {
+            throw new HttpException('项目状态无效。', 422);
+        }
+
+        $values = [];
+        foreach (self::PROFILE_FIELDS as $column => $label) {
+            $raw = $profile[$column] ?? null;
+            $text = is_string($raw) ? trim($raw) : '';
+            if (mb_strlen($text) > 255) {
+                throw new HttpException($label . '不能超过 255 个字符。', 422);
+            }
+            $values[$column] = $text === '' ? null : $text;
+        }
+
+        $stmt = $this->db->prepare(
+            'UPDATE Projects
+             SET project_name = :project_name,
+                 start_date = :start_date,
+                 end_date = :end_date,
+                 status = :status,
+                 client_name = :client_name,
+                 contractor_name = :contractor_name,
+                 supervisor_name = :supervisor_name,
+                 designer_name = :designer_name,
+                 site_address = :site_address
+             WHERE project_id = :project_id'
+        );
+        $stmt->execute([
+            'project_name' => $name,
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+            'status' => $status,
+            'client_name' => $values['client_name'],
+            'contractor_name' => $values['contractor_name'],
+            'supervisor_name' => $values['supervisor_name'],
+            'designer_name' => $values['designer_name'],
+            'site_address' => $values['site_address'],
+            'project_id' => $projectId,
+        ]);
+        if ($stmt->rowCount() === 0) {
+            // 值完全没变时 MySQL 也返回 0，这里只用来排除「项目不存在」。
+            $exists = $this->db->prepare('SELECT 1 FROM Projects WHERE project_id = :project_id');
+            $exists->execute(['project_id' => $projectId]);
+            if ($exists->fetchColumn() === false) {
+                throw new HttpException('项目不存在。', 404);
+            }
+        }
+    }
+
     public function select(int $projectId): array
     {
         $stmt = $this->db->prepare(
-            'SELECT project_id, project_name, start_date, end_date, status
+            'SELECT *
              FROM Projects
              WHERE project_id = :project_id
                AND NOT EXISTS (

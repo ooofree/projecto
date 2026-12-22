@@ -25,9 +25,10 @@ final class ProjectContext
             return null;
         }
 
+        // SELECT *：项目档案列（参建单位、施工地址）随迁移增减，
+        // 当前项目上下文要整体可用，导出抬头才能直接取到。
         $stmt = $this->db->prepare(
-            'SELECT project_id, project_name, start_date, end_date, status
-             FROM Projects
+            'SELECT * FROM Projects
              WHERE project_id = :project_id
                AND NOT EXISTS (
                    SELECT 1 FROM project_foundation_archive_records a

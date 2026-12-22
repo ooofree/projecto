@@ -107,6 +107,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'tender.boq.progress.plan' => $this->planBoqProgress($input),
             'tender.boq.progress.reset' => $this->resetBoqProgress($input),
             'tender.boq.progress.export' => $this->exportBoqProgress($input),
+            'tender.boq.progress.image_export' => $this->exportImageProgress($input),
             'tender.boq.progress.backup' => $this->backupBoqProgress($input),
             'tender.boq.progress.restore' => $this->restoreBoqProgress($input),
             default => throw new HttpException('未找到对应操作。', 404),
@@ -1053,6 +1054,107 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         Support::flash('已清空本项目 ' . $count . ' 条进度。');
 
         return PluginResponse::redirect('?page=boq-progress');
+    }
+
+    /**
+     * 导出「形象进度确认单」：一行一个分组，形象进度取金额加权百分比，
+     * 版式对齐施工日志里在用的确认单（标题 + 四方单位 + 五列表格 + 监理/审核/签字/日期）。
+     */
+    private function exportImageProgress(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        $project = $this->context->requireCurrentProject();
+        $projectId = (int) $project['project_id'];
+        $projectName = (string) $project['project_name'];
+
+        $today = Support::nowLocal('Y-m-d');
+        $from = $this->normaliseReportDate($input['from'] ?? null) ?? Support::nowLocal('Y-m-01');
+        $to = $this->normaliseReportDate($input['to'] ?? null) ?? $today;
+        if ($from > $to) {
+            [$from, $to] = [$to, $from];
+        }
+
+        $rows = $this->boqProgress->imageProgressRows($projectId);
+        $siteAddress = trim((string) ($project['site_address'] ?? ''));
+        $body = XlsxWorkbook::build(
+            '形象进度确认单',
+            ['序号', '工程名称', '单位', '形象进度', '备注'],
+            array_map(
+                static fn (array $row): array => [$row['seq'], $row['name'], $row['unit'], $row['progress'], $row['note']],
+                $rows
+            ),
+            [
+                'title' => $this->chineseDate($from) . '—' . $this->chineseDate($to) . '形象进度确认单',
+                'meta' => [
+                    // 与实样一致：工程名称后跟括号里的施工地址；没填地址就只写项目名。
+                    '工程名称：' . $projectName . ($siteAddress === '' ? '' : '（' . $siteAddress . '）'),
+                    '建设单位：' . $this->reportParty($project, 'client') . '　　　　施工单位：' . $this->reportParty($project, 'contractor'),
+                    '监理单位：' . $this->reportParty($project, 'supervisor') . '　　　设计、多媒体单位：' . $this->reportParty($project, 'designer'),
+                ],
+                'fixedWidths' => [7, 30, 9, 26, 38],
+                'footer' => [
+                    [],
+                    [['text' => '监理单位：' . $this->reportParty($project, 'supervisor'), 'span' => 5]],
+                    [],
+                    [['text' => '审核意见：', 'span' => 2], ['text' => '签字/盖章：', 'span' => 3]],
+                    [['text' => '', 'span' => 3], ['text' => '日期：' . $this->chineseDate($to), 'span' => 2, 'align' => 'right']],
+                ],
+            ]
+        );
+
+        $fileName = '形象进度确认单_' . Support::safeFileSegment($projectName)
+            . '_' . str_replace('-', '', $from) . '-' . str_replace('-', '', $to) . '.xlsx';
+        Support::audit($this->context->db, 'material.tender.boq.progress.image_export', 'Export ' . count($rows) . ' group row(s).');
+
+        return PluginResponse::download(
+            $fileName,
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            $body
+        );
+    }
+
+    /** 只接受 YYYY-MM-DD，其余一律当没填。 */
+    private function normaliseReportDate(mixed $value): ?string
+    {
+        if (!is_string($value) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $match)) {
+            return null;
+        }
+        if (!checkdate((int) $match[2], (int) $match[3], (int) $match[1])) {
+            return null;
+        }
+
+        return $value;
+    }
+
+    private function chineseDate(string $date): string
+    {
+        [$year, $month, $day] = array_map('intval', explode('-', $date));
+
+        return $year . '年' . $month . '月' . $day . '日';
+    }
+
+    /**
+     * 确认单上的四方单位名：先读项目档案（项目设置里录入，随项目走），
+     * 没填才回落到系统设置；两边都空就留空给手填，不编造。
+     */
+    private function reportParty(array $project, string $role): string
+    {
+        $column = [
+            'client' => 'client_name',
+            'contractor' => 'contractor_name',
+            'supervisor' => 'supervisor_name',
+            'designer' => 'designer_name',
+        ][$role] ?? '';
+        $fromProject = $column === '' ? '' : trim((string) ($project[$column] ?? ''));
+        if ($fromProject !== '') {
+            return $fromProject;
+        }
+
+        $stmt = $this->context->db->prepare('SELECT setting_value FROM System_Settings WHERE setting_key = :key');
+        $stmt->execute(['key' => 'progress.report.' . $role]);
+        $value = $stmt->fetchColumn();
+
+        return is_string($value) ? trim($value) : '';
     }
 
     /** 导出进度工作簿（分组汇总 + 明细两张表）。这也是本项目“历史”的正式载体，库里不留快照。 */

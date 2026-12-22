@@ -252,6 +252,29 @@ foreach ($detailRows as $row) {
 $elecRows = $service->detailExportRows(1, 'elec');
 boqProgressCheck(count($elecRows) === 1, '按专业导出应只留该专业的行。');
 
+// ---- 形象进度确认单：只取金额加权，一行一个分组 ----
+$imageRows = $service->imageProgressRows(1);
+boqProgressCheck(count($imageRows) === count($groupRows), '形象进度行数应与分组数一致。');
+foreach ($imageRows as $row) {
+    boqProgressCheck(($row['unit'] ?? '') === '项', '形象进度单位恒为「项」。');
+    boqProgressCheck((bool) preg_match('/^完成\d+(\.\d)?%$/u', (string) $row['progress']), '形象进度应形如「完成85%」，实际：' . $row['progress']);
+    boqProgressCheck(($row['note'] ?? '') !== '', '备注不应为空。');
+}
+$imagePercent = [];
+foreach ($imageRows as $row) {
+    $imagePercent[(string) $row['name']] = (float) $row['percent'];
+}
+foreach ($service->groupExportRows(1) as $groupRow) {
+    $path = (string) $groupRow[1];
+    if (!array_key_exists($path, $imagePercent)) {
+        continue; // 未分组兜底桶导出有行，确认单只写真实分组。
+    }
+    boqProgressCheck(
+        abs((float) $groupRow[10] - $imagePercent[$path]) < 0.11,
+        '确认单百分比应等于同一分组的金额加权百分比（' . $path . '）。'
+    );
+}
+
 // ---- 备份 / 恢复 ----
 $payload = $service->backup(1, '测试项目');
 boqProgressCheck($payload['format'] === 'project_o.boq_progress.backup', '备份应带固定 format 标识。');
@@ -324,5 +347,32 @@ boqProgressCheck(str_contains($css, 'width: calc(var(--p, 0) * 1%)'), '行内填
 boqProgressCheck(str_contains($css, '(100% - 22px) * var(--p, 0) / 100'), '手柄行程应扣掉左右内缩与手柄自身宽度，两端不越界。');
 $js = (string) file_get_contents(dirname(__DIR__) . '/modules/material-management/public/boq-progress.js');
 boqProgressCheck(str_contains($js, "closest('[data-stat-scope], [data-scope]') === node"), '统计刷新必须只改归自己管的节点，不能刷到内层分组。');
+// 折叠：默认必须全体一致（不再按「有没有进行中」各开一半），开合记忆存在浏览器里。
+boqProgressCheck(
+    preg_match_all('/data-group-card[^>]*data-open="1"/', $html) === 0,
+    '无筛选时所有分组应统一收起，不应有分组默认展开。'
+);
+boqProgressCheck(str_contains($js, 'boq-progress:fold:v1:'), '折叠状态应按项目存 localStorage，刷新后恢复。');
+boqProgressCheck(str_contains($js, 'config.filterActive'), '筛选视图由服务端统一展开，前端不应再套用记忆。');
+boqProgressCheck(str_contains($js, 'setGroupOpen(card, remembered === 1, false)'), '加载时应按记忆回填且不回写。');
+// 筛选视图：命中分组统一展开，并把 filterActive 交给前端（此时不套记忆）。
+$filteredResponse = PluginResponse::view(__DIR__ . '/../modules/material-management/views/boq-progress.php', [
+    'title' => '清单进度驱动器',
+    'currentProject' => ['project_id' => 1, 'project_name' => '测试项目'],
+    'disciplines' => [['discipline_code' => 'decor', 'discipline_name' => '装饰']],
+    'board' => $service->board(1, 'decor'),
+    'filters' => ['discipline' => 'decor', 'search' => ''],
+    'canEdit' => true,
+    'moduleAssetVersions' => ['boq-progress.js' => '1', 'boq-progress.css' => '1'],
+    'nav' => ['projects' => true, 'tenders' => true, 'boqProgress' => true],
+]);
+$filteredHtml = boqProgressRenderView($filteredResponse);
+boqProgressCheck(
+    preg_match_all('/data-group-card[^>]*data-open="0"/', $filteredHtml) === 0,
+    '筛选时所有命中分组应统一展开。'
+);
+boqProgressCheck(preg_match_all('/data-group-card[^>]*data-open="1"/', $filteredHtml) >= 1, '筛选时分组应以展开状态渲染。');
+boqProgressCheck(str_contains($filteredHtml, '"filterActive":true'), '筛选时应把 filterActive 传给前端。');
+boqProgressCheck(str_contains($html, '"projectId":1'), '折叠记忆的键要带项目号，切项目不串。');
 
 echo "Boq progress tests passed.\n";

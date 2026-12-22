@@ -12,7 +12,7 @@ $db = new PDO('sqlite::memory:', options: [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
 ]);
-$db->exec('CREATE TABLE Projects (project_id INTEGER PRIMARY KEY AUTOINCREMENT, project_name TEXT, start_date TEXT, end_date TEXT, status TEXT)');
+$db->exec('CREATE TABLE Projects (project_id INTEGER PRIMARY KEY AUTOINCREMENT, project_name TEXT, start_date TEXT, end_date TEXT, status TEXT, client_name TEXT, contractor_name TEXT, supervisor_name TEXT, designer_name TEXT, site_address TEXT)');
 $db->exec('CREATE TABLE project_foundation_archive_records (archive_id INTEGER PRIMARY KEY AUTOINCREMENT, entity_type TEXT, entity_id INTEGER, project_id INTEGER, archived_by INTEGER, archived_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE (entity_type, entity_id))');
 $db->exec('CREATE TABLE Users (user_id INTEGER PRIMARY KEY, is_active INTEGER, timezone TEXT)');
 $db->exec('CREATE TABLE User_Roles (user_id INTEGER, role_id INTEGER)');
@@ -121,6 +121,65 @@ $selectCloseoutsDenied = $plugin->dispatch('select', ['project_id' => 1, 'return
 if ($selectCloseoutsDenied->type !== 'redirect' || $selectCloseoutsDenied->location !== '?page=projects') {
     throw new RuntimeException('A closeout return target without its permission must fall back to the project list.');
 }
+// 项目设置：基础信息 + 参建单位 + 施工地址，一次写完；非法输入被拒。
+$settingsResponse = $plugin->dispatch('project.settings', [
+    'project_id' => 1,
+    'project_name' => 'Project O Site',
+    'start_date' => '2026-03-01',
+    'end_date' => '2026-11-30',
+    'status' => 'ongoing',
+    'client_name' => '  建设单位甲  ',
+    'contractor_name' => '施工单位乙',
+    'supervisor_name' => '监理单位丙',
+    'designer_name' => '设计单位丁',
+    'site_address' => '某路 1 号 2 层',
+]);
+if ($settingsResponse->type !== 'redirect' || $settingsResponse->location !== '?page=projects') {
+    throw new RuntimeException('Saving project settings should return to the project list.');
+}
+$saved = $db->query('SELECT * FROM Projects WHERE project_id = 1')->fetch();
+if (
+    $saved['client_name'] !== '建设单位甲'
+    || $saved['contractor_name'] !== '施工单位乙'
+    || $saved['supervisor_name'] !== '监理单位丙'
+    || $saved['designer_name'] !== '设计单位丁'
+    || $saved['site_address'] !== '某路 1 号 2 层'
+    || $saved['status'] !== 'ongoing'
+    || $saved['start_date'] !== '2026-03-01'
+) {
+    throw new RuntimeException('Project settings should persist trimmed party fields and base info.');
+}
+if ((int) $db->query("SELECT COUNT(*) FROM audit_logs WHERE action = 'project.settings'")->fetchColumn() !== 1) {
+    throw new RuntimeException('Saving project settings should be audited.');
+}
+// 清空即置空，不写空串；日期倒挂与超长单位名被拒。
+$plugin->dispatch('project.settings', [
+    'project_id' => 1,
+    'project_name' => 'Project O Site',
+    'status' => 'ongoing',
+    'client_name' => '',
+    'site_address' => '',
+]);
+$cleared = $db->query('SELECT client_name, site_address FROM Projects WHERE project_id = 1')->fetch();
+if ($cleared['client_name'] !== null || $cleared['site_address'] !== null) {
+    throw new RuntimeException('Blank profile fields should be stored as NULL.');
+}
+foreach ([
+    ['project_name' => 'X', 'status' => 'bogus'],
+    ['project_name' => 'X', 'status' => 'ongoing', 'start_date' => '2026-12-01', 'end_date' => '2026-01-01'],
+    ['project_name' => 'X', 'status' => 'ongoing', 'client_name' => str_repeat('甲', 256)],
+    ['project_name' => '', 'status' => 'ongoing'],
+] as $badSettings) {
+    try {
+        $plugin->dispatch('project.settings', $badSettings + ['project_id' => 1]);
+        throw new RuntimeException('Invalid project settings should be rejected: ' . json_encode($badSettings, JSON_UNESCAPED_UNICODE));
+    } catch (HttpException $exception) {
+        if ($exception->statusCode !== 422) {
+            throw $exception;
+        }
+    }
+}
+
 $deleteResponse = $plugin->dispatch('project.delete', ['project_id' => 1]);
 if (
     $deleteResponse->type !== 'redirect'

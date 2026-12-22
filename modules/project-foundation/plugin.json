@@ -18,6 +18,7 @@
         "POST project.select": "select",
         "POST project.delete": "project.delete",
         "POST project.restore": "project.restore",
+        "POST project.settings": "project.settings",
         "POST space.save": "space.save",
         "POST space.delete": "space.delete",
         "POST space.restore": "space.restore",
@@ -28,6 +29,9 @@
         "project.archived",
         "project.deleted",
         "project.restored"
+    ],
+    "assets": [
+        "projects.js"
     ],
     "migrations": [
         "database/migrations"

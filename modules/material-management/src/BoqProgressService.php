@@ -483,12 +483,70 @@ final class BoqProgressService
     }
 
     /**
+     * 形象进度确认单（对外报进度用）：一行一个分组，形象进度只取金额加权百分比。
+     *
+     * 口径：金额加权 = Σ(完成度×合价) / Σ合价，即请款口径；按项完成度不进这张表，
+     * 避免同一个分组出现两个百分比让甲方困惑。备注由统计事实拼成，不写主观判断。
+     *
+     * @return list<array{seq:int,name:string,unit:string,progress:string,note:string,percent:float,discipline:string}>
+     */
+    public function imageProgressRows(int $projectId): array
+    {
+        $rows = $this->loadRows($projectId);
+        $today = $this->today();
+        foreach ($rows as &$row) {
+            $row = $this->decorateRow($row, $today);
+        }
+        unset($row);
+
+        $out = [];
+        $seq = 0;
+        foreach ($this->buildTree($rows) as $discipline) {
+            foreach ($discipline['groups'] as $group) {
+                $stats = $group['stats'];
+                $seq++;
+                $percent = round((float) ($stats['wavg'] ?? 0), 1);
+
+                $note = ['已完工 ' . (int) $stats['done'] . '/' . (int) $stats['items'] . ' 项'];
+                if ((int) $stats['doing'] > 0) {
+                    $note[] = '进行中 ' . (int) $stats['doing'] . ' 项';
+                }
+                if ((int) $stats['overdue'] > 0) {
+                    $note[] = '逾期未开始 ' . (int) $stats['overdue'] . ' 项';
+                }
+                if ((int) $stats['lagging'] > 0) {
+                    $note[] = '滞后 ' . (int) $stats['lagging'] . ' 项';
+                }
+                // 一分钱产值都没有的分组不写「0.00/…元」，备注留干净的完成数。
+                if ((float) $stats['doneAmount'] > 0) {
+                    $note[] = '产值 ' . number_format((float) $stats['doneAmount'], 2, '.', ',')
+                        . '/' . number_format((float) $stats['amount'], 2, '.', ',') . ' 元';
+                }
+                if (($stats['planStart'] ?? null) !== null && ($stats['planEnd'] ?? null) !== null) {
+                    $note[] = '计划 ' . $stats['planStart'] . '—' . $stats['planEnd'];
+                }
+
+                $out[] = [
+                    'seq' => $seq,
+                    'name' => (string) $group['path'],
+                    'unit' => '项',
+                    'progress' => '完成' . rtrim(rtrim(number_format($percent, 1, '.', ''), '0'), '.') . '%',
+                    'note' => implode('；', $note),
+                    'percent' => $percent,
+                    'discipline' => (string) $discipline['name'],
+                ];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * 明细导出：一行一个清单项，带计划、目标与偏差。
      *
      * @return list<array<int|string,mixed>>
      */
-    public function detailExportRows(int $projectId, string $disciplineCode = ''): array
-    {
+    public function detailExportRows(int $projectId, string $disciplineCode = ''): array    {
         $rows = $this->loadRows($projectId);
         $today = $this->today();
         $out = [];

@@ -24,6 +24,8 @@ final class XlsxWorkbook
     private const STYLE_HEADER = 2;
     private const STYLE_BODY = 3;
     private const STYLE_SUMMARY = 4;
+    private const STYLE_FOOTER = 5;
+    private const STYLE_FOOTER_RIGHT = 6;
 
     private const TITLE_ROW_HEIGHT = 30;
     private const IMAGE_ROW_HEIGHT = 85;
@@ -157,6 +159,35 @@ final class XlsxWorkbook
         }
         $lastRowNumber = max($rowNumber, $headerRowNumber);
 
+        // 表尾（2026-12-22）：确认单类表单需要「监理单位 / 审核意见 / 签字盖章 / 日期」这类
+        // 无边框的合并行。每行是一组分段，segment = ['text' => string, 'span' => int, 'align' => 'right']。
+        $footerMerges = [];
+        foreach (self::footerRows($options['footer'] ?? []) as $segments) {
+            $rowNumber++;
+            if ($segments === []) {
+                $xmlRows[] = '<row r="' . $rowNumber . '"/>';
+                continue;
+            }
+            $cells = '';
+            $columnIndex = 0;
+            foreach ($segments as $segment) {
+                $span = min($segment['span'], $columnCount - $columnIndex);
+                if ($span < 1) {
+                    break;
+                }
+                $style = $segment['align'] === 'right' ? self::STYLE_FOOTER_RIGHT : self::STYLE_FOOTER;
+                $cells .= self::cellXml($rowNumber, $columnIndex, $segment['text'], $style);
+                if ($span > 1) {
+                    // columnName 是 1 基，这里 index 是 0 基。
+                    $footerMerges[] = self::columnName($columnIndex + 1) . $rowNumber
+                        . ':' . self::columnName($columnIndex + $span) . $rowNumber;
+                }
+                $columnIndex += $span;
+            }
+            $xmlRows[] = '<row r="' . $rowNumber . '">' . $cells . '</row>';
+        }
+        $lastRowNumber = max($rowNumber, $lastRowNumber);
+
         $columns = '';
         for ($index = 0; $index < $columnCount; $index++) {
             $width = $fixedWidths[$index] ?? self::columnWidth($index, $headers, $rows);
@@ -170,6 +201,7 @@ final class XlsxWorkbook
                 $mergeRefs[] = 'A' . $metaRowNumber . ':' . $lastColumn . $metaRowNumber;
             }
         }
+        $mergeRefs = array_merge($mergeRefs, $footerMerges);
 
         $sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
@@ -195,6 +227,34 @@ final class XlsxWorkbook
             . '</worksheet>';
 
         return $sheet;
+    }
+
+    /**
+     * @param mixed $footer
+     * @return list<list<array{text: string, span: int, align: string}>>
+     */
+    private static function footerRows(mixed $footer): array
+    {
+        $rows = [];
+        foreach (is_array($footer) ? $footer : [] as $row) {
+            $segments = [];
+            foreach (is_array($row) ? $row : [] as $segment) {
+                if (!is_array($segment)) {
+                    continue;
+                }
+                $text = (string) ($segment['text'] ?? '');
+                $span = (int) ($segment['span'] ?? 1);
+                $align = (string) ($segment['align'] ?? 'left');
+                $segments[] = [
+                    'text' => $text,
+                    'span' => max(1, $span),
+                    'align' => $align === 'right' ? 'right' : 'left',
+                ];
+            }
+            $rows[] = $segments;
+        }
+
+        return $rows;
     }
 
     /**
@@ -570,12 +630,14 @@ final class XlsxWorkbook
             . '</border>'
             . '</borders>'
             . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-            . '<cellXfs count="5">'
+            . '<cellXfs count="7">'
             . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
             . '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
             . '<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
             . '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
             . '<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
+            . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
+            . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>'
             . '</cellXfs>'
             . '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
             . '</styleSheet>';

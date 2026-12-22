@@ -68,6 +68,7 @@
         "POST material.tender.boq.progress.plan": "tender.boq.progress.plan",
         "POST material.tender.boq.progress.reset": "tender.boq.progress.reset",
         "POST material.tender.boq.progress.export": "tender.boq.progress.export",
+        "POST material.tender.boq.progress.image_export": "tender.boq.progress.image_export",
         "POST material.tender.boq.progress.backup": "tender.boq.progress.backup",
         "POST material.tender.boq.progress.restore": "tender.boq.progress.restore"
     },

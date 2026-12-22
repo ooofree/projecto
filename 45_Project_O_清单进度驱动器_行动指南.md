@@ -1,6 +1,6 @@
 # 45_Project_O_清单进度驱动器_行动指南
 
-- 版本：**V2.1**
+- 版本：**V2.4**
 - 日期：2026-12-22
 - 适用项目：project_id=1 火山引擎展厅（313 条）；project_id=2 Coding办公室装修（455 条，分组为两段式）
 - 依据：参考页 `杭海金座3幢2层公共服务空间装修工程-进度驱动器`（app_17md4n83p2x）源码 + `Tender_Boq_Items` / `project_closeout_*` / `Disciplines` / `Projects` 实测
@@ -21,6 +21,9 @@
 | **V1.9** | **每条清单项显示特征描述（work_desc），对齐参考页的「特征：」；默认两行可点开全文，另给批量展开/收起；行内六列重排列宽，控件不再被挤压** |
 | **V2.0** | **清理页面提示语：删掉两段口径说明、指标卡解释、滞后阈值说明、「只读对照」后缀与常驻「改动自动保存」文案；「展开/收起描述」双按钮合为一个切换；修掉 `.button` 覆盖 `hidden` 导致「立即保存」常驻显示的缺陷；两张指标卡的条形压到同一基线** |
 | **V2.1** | **修跨层重绘缺陷：专业刷新会把该专业下每个分组的条刷成专业汇总值（表现为「总进度条占用了拆除分组的条」）；补专业层缺失的进度条；行内滑块填充与手柄改为单数据源 `--p`，手柄行程扣掉自身宽度，0/100 两端不再越界** |
+| **V2.2** | **新增「导出形象进度确认单」：数据取本页清单进度、形象进度只取金额加权百分比；版式逐格复刻施工日志里的实样（五列表 + 合并标题 + 监理/审核/日期签字区）；导出前可选期间，默认本月 1 日—今天** |
+| **V2.3** | **参建单位与施工地址落库到 `Projects`（新增 5 列）+ 项目首页「项目设置」录入 + 驾驶舱展示；确认单抬头改读项目档案，工程名称自动带出施工地址** |
+| **V2.4** | **折絔统一 + 状态记忆：默认全体收起（不再「有进行中的展开、其余收起」），用户开合记在浏览器里按项目分键，刷新/筛选返回后原样恢复；筛选视图统一展开且不套记忆** |
 
 ---
 
@@ -282,6 +285,62 @@ CREATE TABLE `Tender_Boq_Progress` (
 
 ---
 
+### 阶段 L：形象进度确认单导出（V2.2）
+
+依据：施工日志里的实样 `火山引擎展厅形象进度确认单2026.10.27-11.25.xlsx`（单 sheet「形象进度确认单」，A1:E36）。
+
+| ID | 任务 | 状态 | 验收结果 |
+|---|---|---|---|
+| T43 | 共用导出库 `src/Export/XlsxWorkbook.php` 增 `footer` 段：一行是一组分段（`text`/`span`/`align`），按 `span` 递增列号并生成合并区；新增两个无边框 xf（左/右对齐 wrap） | ✅ | `cellXfs` 5 → 7；footer 合并区与数据合并区一次 `array_merge`，`$lastRowNumber` 在 footer 后重算，dimension 为 `A1:E36` |
+| T44 | 服务层 `BoqProgressService::imageProgressRows()`：按专业顺序 → 分组顺序输出「序号 / 工程名称(=分组 path) / 单位=项 / 形象进度 / 备注」，百分比取 `wavg`（金额加权），与页面同一份统计 | ✅ | 单测：行数 == 分组数、单位恒为「项」、`/^完成\d+(\.\d)?%$/`、且每行百分比与 `groupExportRows` 第 11 列（wavg）一致 |
+| T45 | 备注只写可核对的事实：`已完工 n/m 项；进行中 x 项；逾期未开始 y 项；滞后 z 项；产值 a/b 元；计划 start—end`，为 0 的项省略；**产值为 0 的分组不写「0.00/…元」** | ✅ | 真实库：`其他装饰工程 → 已完工 0/6 项；进行中 1 项`（不再出现 0.00 产值） |
+| T46 | 控制器 `exportImageProgress()`：期间取 `from`/`to`，非 `YYYY-MM-DD` 或 `checkdate` 失败即回落到「本月 1 日—今天」，`from > to` 自动交换；标题/日期走中文日期格式化；文件名 `形象进度确认单_{项目名}_{from}_{to}.xlsx` | ✅ | 探针 POST `from=2026-10-27&to=2026-11-25`，标题为 `2026年10月27日—2026年11月25日形象进度确认单`，尾部日期 `日期：2026年11月25日` 右对齐 |
+| T47 | 四方单位读 `System_Settings` 的 `progress.report.client/contractor/supervisor/designer`；**库里没有这些字段也不编造公司名**，缺配置时标签后留空由人工填写 | ⚠️ 待配置 | 实样四家单位当前导出为空（`建设单位：　　施工单位：`），见「未决项」 |
+| T48 | 视图工具栏加「导出形象进度单」按钮 + 期间对话框（默认本月 1 日—今天），放在 `$canEdit` 之外的工具栏，只读账号也能导 | ✅ | 无头 Chrome 截图为证：按钮与「按分组排期」同行；对话框默认 `2026-12-01` / `2026-12-22` |
+| T49 | `plugin.json` 注册 `POST material.tender.boq.progress.image_export` | ✅ | 冒烟测试走真实 `Application` 路由返回 `PK` 头 |
+| T50 | 测试补齐：服务层 4 类断言 + 冒烟测试解包校验标题/工程名称/表头/形象进度/监理区/`A1:E1` 合并 | ✅ | 两个测试文件全绿；全量 24 文件 `overall_fail=0` |
+| T51 | 回归共用导出库改动的其它调用方（材料成本汇总、样品信息表、材料测算明细、子材料数量汇总、招标清单模板） | ✅ | 全量回归绿；`cellXfs count=7` 只追加，前 5 个 xf 索引不变 |
+
+**实样与产出的逐格对照（真实库，期间 2026-10-27—11-25）**
+
+| 位置 | 实样 | 产出 |
+|---|---|---|
+| sheet 名 | 形象进度确认单 | 形象进度确认单 |
+| A1 | `2026年10月27日—2026年11月25日形象进度确认单`（合并 A1:E1） | 同 |
+| A2 | `工程名称：…`（合并 A2:E2） | `工程名称：火山引擎展厅`（合并 A2:E2） |
+| A3 / A4 | 建设/施工单位、监理/设计单位（合并 A3:E3 / A4:E4） | 同结构，单位名待配置 |
+| 第 6 行 | `序号｜工程名称｜单位｜形象进度｜备注` | 同 |
+| 数据行 | 一分组一行，单位「项」，`完成100%`/`完成60%` | 25 个分组各一行，`完成100%`/`完成77%`/`完成11.7%` |
+| 列宽 | 7 / 30 / 9 / 26 / 38 | 7 / 30 / 9 / 26 / 38 |
+| 尾部 | `监理单位：` → `审核意见：`+`签字/盖章：` → `日期：…`（右对齐） | 同（`A33:E33` / `A35:B35` / `C35:E35` / `D36:E36`） |
+
+**口径**：确认单只认金额加权百分比（用于报进度请款），按项完成度不进确认单，只进备注里的「已完工 n/m 项」。两位口径仍并列显示在页面上，但对外文件不混。
+
+---
+
+### 阶段 M：项目档案（参建单位 + 施工地址）（V2.3）
+
+| ID | 任务 | 状态 | 验收结果 |
+|---|---|---|---|
+| T52 | `Projects` 新增 5 列：`client_name`(建设单位) / `supervisor_name`(监理单位) / `contractor_name`(施工单位) / `designer_name`(设计、多媒体单位) / `site_address`(施工地址)，全部 `varchar(255) NULL` | ✅ | 迁移 `project.foundation/202612220001_project_party_fields.sql` 已应用；变更前备份 `storage/backups/project_o_20261222_102053_before_project_profile.sql`（1.0 MB） |
+| T53 | `ProjectService::update()`：项目名/工期/状态 + 5 个档案字段一次写完；空值存 `NULL` 不存空串；工期倒挂、超长（>255）、非法状态一律 422 | ✅ | 单测：写入后取回 `建设单位甲`（已 trim）、清空后为 `NULL`、四类非法输入全部 422 |
+| T54 | 路由 `POST project.settings`，权限沿用 `create_projects`（同一类「建档/改档」动作，不新增权限项，已配置的角色不会被锁在门外）；写 `project.settings` 审计 | ✅ | 单测断言审计记 1 条；真实路由 POST 后重定向回 `?page=projects` |
+| T55 | 项目首页加「项目设置」：驾驶舱头部一个主入口 + 每张项目卡片一个「设置」链接；只渲染**一份**对话框，值由按钮上的 `data-project`(JSON) 带入 | ✅ | 无头 Chrome 实测：点开即回填 5 家单位与地址，标题带项目名 |
+| T56 | 驾驶舱在项目名下方显示已填的参建单位与地址（有值才显示，不占位、不加解释文案） | ✅ | 实测一行：`建设单位：杭州九鑫投资有限公司 · 施工单位：… · 施工地址：…` |
+| T57 | 确认单抬头改读项目档案（`reportParty($project,$role)`），项目档案为空才回落 `System_Settings` 的 `progress.report.*`；工程名称自动带出施工地址成 `项目名（地址）` | ✅ | 重导实测：`工程名称：火山引擎展厅（杭海金座3幢2层公共服务空间装修工程）`，三方单位全部落位，与实样逐字一致 |
+| T58 | 读取端改 `SELECT *`（`ProjectService::list/select`、`ProjectContext`）：档案列随迁移增减，读取端自动跟上 | ✅ | 全量 24 文件回归 `overall_fail=0`；旧测试夹具不必为新增列逐个补字段 |
+
+---
+
+### 阶段 N：分组折叠的统一与记忆（V2.4）
+
+| ID | 任务 | 状态 | 验收结果 |
+|---|---|---|---|
+| T59 | 折叠默认值统一：原规则 `$open = $showAllGroups \|\| $stats['doing'] > 0` 会让「有进行中的组展开、其余收起」，刷新后同一页两种状态混在一起 | ✅ | 改为 `$open = $showAllGroups`：无筛选时**全体收起**，筛选时**全体展开**；真实库实测 25 个分组 `data-open` 全为 0 |
+| T60 | 开合记忆：`localStorage` 键 `boq-progress:fold:v1:{project_id}`，只记用户手动动过的分组（`{scope: 0/1}`），刷新后按记忆回填 | ✅ | 真实浏览器端到端：点开第 2 组 → 自动 reload → 断言 `data-open="1"` 仍在（截图为证）；换项目键不同，互不串 |
+| T61 | 筛选视图不套用记忆：`config.filterActive` 为真时跳过回填，保证筛选结果一定可见；此时用户手动开合仍会写记忆（显式动作优先） | ✅ | 单测：筛选视图 0 个 `data-open="0"`、`"filterActive":true` 出现在配置里 |
+| T62 | 「展开全部 / 收起全部」同步写记忆（25 条一次写完），刷新后保持 | ✅ | 与单组切换共用 `setGroupOpen(card, open, remember=true)` 一条路径 |
+
 ## 7 关键风险与对策
 
 | # | 风险 | 对策 | 落地情况 |
@@ -303,7 +362,31 @@ CREATE TABLE `Tender_Boq_Progress` (
 
 1–3 项决定已全部确认：独立表 `Tender_Boq_Progress` + `ON DELETE CASCADE`；不留历史、导出承担备份；入口与只读对照列保留。
 
-**方案已全部落地，T01–T42 完成，无待确认项。**
+**方案已全部落地，T01–T62 完成；四方单位改为项目档案自维护（T47 的未决项已由 V2.3 收口）。**
+
+V2.4 说明（折叠统一与记忆）：
+
+- 症状两条：①点开某个分组后再刷新（或筛选一次回来），它又合上了；②重新打开页面时有的组是开的、有的是合的。二者同源，都是折叠状态从来没有被记住，而默认值又按「该组有没有进行中的条目」逐组算，所以每次渲染都是另一副样子。
+- 现在默认值只有一种：**全体收起**（筛选时全体展开，因为要能看见命中结果）。要一次性看全，点「展开全部」。
+- 记忆放在浏览器里、按项目分键（`boq-progress:fold:v1:{project_id}`），只记你亲手动过的分组：没动过的继续走默认，动过的按你上次的样子。换项目不会串。
+- 为什么不用服务端存：折叠是「看的人的眼位」，不是业务数据，同一个人换台机器不一样很正常；服务端存反而会给 313 条清单平白多一张偏好表。
+- 筛选态不套记忆，是为了不让「上次收起的那一组」把你搜出来的行又藏起来。
+
+V2.3 说明（项目档案）：
+
+- 单位名不再靠全局设置猜：`Projects` 直接加了 5 列，随项目走，多项目不会串。迁移只加列，不动任何既有数据；应用前已整库备份。
+- 录入入口是项目首页的「项目设置」：驾驶舱头上一个按钮管当前项目，项目卡片上各有一个「设置」管任意项目。只渲染一份对话框，值从按钮的 `data-project` 带过去，项目多了也不会撑大页面。
+- 权限沿用 `create_projects` 而不是新开 `edit_projects`：新权限意味着所有既有角色都要补授权，否则连管理员都会被 403 拦住；建档与改档本就是同一类动作。
+- 确认单抬头顺序改成「先项目档案、后系统设置、再留空」：档案填了就用档案，没填才看 `System_Settings`，两边都空就留白给手填——任何情况下都不编造公司名。
+- 顺带把 `ProjectService::list/select` 与 `ProjectContext` 的 `SELECT` 改成 `*`：档案列以后还会增减，逐列列举会让每个测试夹具都要跟着改一遍。
+
+V2.2 说明（形象进度确认单）：
+
+- 数据源仍是本页那一份统计：`Tender_Boq_Progress` + `Tender_Boq_Items`，一行一个分组，形象进度写 `完成{金额加权}%`。**没有另建表，也没有做第二套汇总**，确认单与页面永远是同一个数。
+- 版式不复刻「打印靠手改」，`XlsxWorkbook` 加了 `footer` 段：`['text'=>…, 'span'=>…, 'align'=>right]` 按 span 递增列号并自动生成合并区，所以「审核意见 / 签字/盖章 / 日期」这三块和实样一样是合并单元格、不是空格对齐。
+- 备注写的是可核对的事实串（已完工数、进行中、逾期、滞后、产值、计划区间），不写「顺利推进」这类主观话；产值为 0 的分组干脆不提产值，避免一排 `0.00/…元` 噪声。
+- 期间默认本月 1 日—今天，是因为系统里没有「结算周期」概念；要按 26 日—25 日结算，只需在对话框里改两个日期，或后续把它做成项目级设置。
+- **待你拍板**：建设/施工/监理/设计四家单位目前库里没有任何字段，导出时留空。要么读 `System_Settings` 的 `progress.report.*`（已留好接口，缺配置即空串），要么给项目加四个字段并在设置页维护。我倾向后者（单位随项目走，多项目不会串），但这属于改表，等你确认。
 
 V2.1 说明（跨层重绘 + 专业条）：
 
@@ -356,14 +439,17 @@ V1.5 修正说明（验收反馈两条）：
 | 类型 | 路径 |
 |---|---|
 | 迁移 | `modules/material-management/database/migrations/202612220001_create_boq_progress.sql` |
-| 服务 | `modules/material-management/src/BoqProgressService.php` |
+| 服务 | `modules/material-management/src/BoqProgressService.php`（含 `imageProgressRows()`） |
+| 共用导出库 | `src/Export/XlsxWorkbook.php`（新增 `footer` 段、`STYLE_FOOTER`/`STYLE_FOOTER_RIGHT`） |
 | 生成钩子 | `modules/material-management/src/TenderBoqService.php`（`syncProgressRows()`） |
-| 控制器 | `modules/material-management/src/MaterialManagementPlugin.php`（`boqProgressIndex` + 6 个写/导出 handler） |
+| 控制器 | `modules/material-management/src/MaterialManagementPlugin.php`（`boqProgressIndex` + 7 个写/导出 handler，含 `exportImageProgress`） |
 | 页面 | `modules/material-management/views/boq-progress.php` |
 | 前端 | `modules/material-management/public/boq-progress.css`、`public/boq-progress.js` |
-| 注册 | `modules/material-management/plugin.json`（1 条 GET、6 条 POST、2 个 asset） |
+| 注册 | `modules/material-management/plugin.json`（1 条 GET、7 条 POST、2 个 asset） |
 | 导航 | `views/_nav.php`、`sidebarItems()`、`views/tender-boq.php` 入口、驾驶舱 KPI |
 | 测试 | `tests/boq_progress_test.php`、`tests/boq_progress_web_smoke_test.php` |
-| 备份 | `storage/backups/project_o_20261222_002212_before_boq_progress.sql` |
+| 迁移（项目档案） | `modules/project-foundation/database/migrations/202612220001_project_party_fields.sql`（Projects 加 5 列） |
+| 项目设置 | `modules/project-foundation/src/ProjectService.php`（`update()` / `PROFILE_FIELDS`）、`src/ProjectFoundationPlugin.php`（`project.settings`）、`views/projects.php`（对话框 + 驾驶舱展示）、`public/projects.js` |
+| 备份 | `storage/backups/project_o_20261222_002212_before_boq_progress.sql`、`storage/backups/project_o_20261222_102053_before_project_profile.sql` |
 
 下一步（按需，不在本次范围）：给分组卡补"上次导出时间"提示条；若单项目清单量级再上一个数量级，把明细行改为分组内按需渲染。
