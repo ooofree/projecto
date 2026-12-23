@@ -9,7 +9,6 @@
  *   values 里给数字就画柱，给字符串就按该文字画虚线占位（未组价 / 未测算量 / 未归集），给 null 用系列默认文案。
  * - $barsAria：图的 aria-label
  * - $barsHint：图例右侧的说明文字（纯文本）
- * - $barsNote：图下注释（HTML）
  *
  * 几何一律走 data-cmp-layout，图例开关、关掉后重排与比例尺重算由 cost-comparison.js 前台完成。
  */
@@ -197,7 +196,4 @@ $barsLayout = [
             <?php endforeach; ?>
         </svg>
     </div>
-<?php endif; ?>
-<?php if (($barsNote ?? '') !== ''): ?>
-    <p class="costcmp-note"><?= $barsNote ?></p>
 <?php endif; ?>

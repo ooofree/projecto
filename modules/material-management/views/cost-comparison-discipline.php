@@ -60,9 +60,8 @@ foreach ($rows as $row) {
         <p class="eyebrow">项目清单 · 三价对比 · 按材料</p>
         <h1><?= $escape($groupName) ?> · 三价对比</h1>
         <p class="muted">
-            项目：<?= $escape($currentProject['project_name']) ?>。
-            每个材料并列三笔金额：清单合价 / 测算成本 / 实际净额。回到
-            <a href="?page=cost-comparison">清单成本对比</a>。
+            项目：<?= $escape($currentProject['project_name']) ?> · 回到
+            <a href="?page=cost-comparison">清单成本对比</a>
         </p>
     </div>
     <form method="post" action="" class="inline-form toolbar-export">
@@ -293,9 +292,6 @@ foreach ($rows as $row) {
                     <?php endforeach; ?>
                 </svg>
             </div>
-            <p class="costcmp-note">
-                柱长按图上可见系列的最大金额缩放（顶部刻度同步换算）；三根柱都是金额（元），不做单价换算。只画有值的柱——测算缺值＝未组价 / 未测算量，实际缺值＝<?= $actualConnected ? '未归集' : '未接入' ?>，逐条状态在下方明细表里。
-            </p>
         </div>
     <?php endif; ?>
 </section>
@@ -304,9 +300,7 @@ foreach ($rows as $row) {
     <div class="panel-heading">
         <div>
             <h2><?= $escape($groupName) ?> · 三价明细</h2>
-            <span class="muted">
-                <?= $materialCount ?> 个材料，按材料名连续排列（不分段、不再拆清单项）；差额正绿负红
-            </span>
+            <span class="muted"><?= $materialCount ?> 个材料 · 差额正绿负红</span>
         </div>
     </div>
     <?php if ($rows === []): ?>
@@ -364,14 +358,6 @@ foreach ($rows as $row) {
             </table>
         </div>
     <?php endif; ?>
-    <p class="costcmp-note costcmp-note--inset">
-        · <b>清单合价</b>＝Σ(清单量×甲方综合单价)，不含税；同一材料多条清单项直接加总。<br>
-        · <b>测算成本</b>＝BOM 单价（组价结果行 Σ 数量×不含税单价）×<b>测算数量</b>；没录测算量写「未测算量」，不拿清单量顶替。<br>
-        · <b>量差</b>＝清单量−测算量，与总表材料明细表同一算法（正数＝测算量小于清单量）；两边缺一个就写「—」，不按 0 顶替。<br>
-        · <b>实际净额</b>＝实际费用记录净额（原记录＋冲销＋调整）；实际单价＝净额÷清单量是推算值，仅供参考。<br>
-        · 差额＝清单合价−测算成本，<b>含量差</b>（清单量与测算量不同），只在已测算的材料上给；合计行的「清单−测算」也只汇总这批材料，
-        免得把没测算量的清单价算成节余。正数（清单价高于成本）绿字、负数红字，0 与缺值不着色。
-    </p>
 </section>
 <?php
 $content = ob_get_clean();

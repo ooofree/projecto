@@ -78,13 +78,9 @@ $disciplineHref = static function (array $row): ?string {
         <p class="eyebrow">项目清单 · 成本对比</p>
         <h1>清单成本对比</h1>
         <p class="muted">
-            项目：<?= $escape($currentProject['project_name']) ?>。
-            同一张表并列三层事实：<b>清单</b>（甲方综合单价×招标量）、<b>测算</b>（BOM 组价成本单价×测算量）、
-            <b>实际</b>（已登记的实际费用净额），全部按不含税口径。
-        </p>
-        <p class="muted">
-            材料维度的收口口径见<a href="?page=material-cost-summary">材料成本汇总</a>，
-            清单挂接与明细核对见<a href="?page=tender-list">招标清单</a>。
+            项目：<?= $escape($currentProject['project_name']) ?> · 清单 / 测算 / 实际三层并列，全部不含税 ·
+            <a href="?page=material-cost-summary">材料成本汇总</a> ·
+            <a href="?page=tender-list">招标清单</a>
         </p>
     </div>
     <form method="post" action="" class="inline-form toolbar-export">
@@ -599,14 +595,6 @@ $disciplineHref = static function (array $row): ?string {
                 </svg>
             </div>
         <?php endif; ?>
-        <p class="costcmp-note">
-            <?php if (!$actualConnected): ?>
-                本项目还没有实际费用记录，实际成本一列全部是「未归集」；等实际费用登记后，这里自动变成真实柱子。
-            <?php else: ?>
-                未归集的专业画虚线占位，不按 0 计；「跨专业 / 未挂清单」是同一批材料被多个专业引用或没有清单引用时的实际成本，不摊到专业。
-            <?php endif; ?>
-            清单收入不含税，实际成本取费用记录净额（含冲销/调整）；差额为正表示收入高于已归集实际（绿），为负表示实际已超出清单价（红），只看已归集部分的阶段性参考。
-        </p>
     </div>
 </section>
 
@@ -629,9 +617,6 @@ $disciplineHref = static function (array $row): ?string {
     <div class="panel-heading">
         <div>
             <h2>四、三价对比（按材料）</h2>
-            <span class="muted">
-                每个专业一张独立的对比页：同一材料并列清单单价 / 测算单价 / 实际单价，图下接该专业的连续明细表
-            </span>
         </div>
     </div>
 
@@ -640,7 +625,6 @@ $disciplineHref = static function (array $row): ?string {
     <?php else: ?>
         <p class="costcmp-note costcmp-note--inset">
             <?= count($tpGroups) ?> 个专业 · <?= $tpMaterialCount ?> 个材料 · 已挂材料的清单项 <?= $tpLinkedItems ?> 项<?php if ($tpUnlinkedItems > 0): ?>，另有 <?= $tpUnlinkedItems ?> 项清单未挂材料，不参与按材料对比<?php endif; ?>。
-            本节与上方专业筛选无关，全部专业都列出来，点进去是独立页面。
         </p>
         <nav class="costcmp-dir" aria-label="按专业进入三价对比页">
             <?php foreach ($tpGroups as $group): ?>
@@ -676,28 +660,7 @@ $disciplineHref = static function (array $row): ?string {
                 </a>
             <?php endforeach; ?>
         </nav>
-        <p class="costcmp-note">
-            专业页里柱状图在上、该专业的连续明细表在下；三根柱都是金额，测算成本＝BOM单价×测算量，没录测算量的材料在图上标「未测算量」。
-        </p>
     <?php endif; ?>
-</section>
-
-<section class="panel">
-            <span class="muted">与 25 号《BOM 与成本_规则总纲》三向对比规则一致</span>
-        </div>
-    </div>
-    <p class="costcmp-note costcmp-note--inset">
-        · <b>清单收入</b>＝Σ 清单数量 × 甲方综合单价（不含税）；税金不进清单口径。<br>
-        · <b>测算成本</b>＝BOM 单价（组价成本单价，Σ 结果行数量×不含税单价）× <b>测算量</b>，不含管理费、利润、税；
-        全报表统一这一套基数——没有 BOM 单价按「未组价」、有单价没录测算量按「未测算量」，都不按 0 计。<br>
-        · <b>实际成本</b>＝实际费用记录的项目净额（原记录＋冲销＋调整），按材料归集；
-        只取费用记录这一层，不含采购收货、劳务工日与财务实付，三层不可相加（见 FEATURES 1.6）。<br>
-        · 差额只在两端都有值时给出；<b>不显示利润率</b>，金额差也不等同于最终利润，标注为阶段性经营分析。<br>
-        · 差额<b>含量差</b>（清单量与测算量不同）；跨专业 / 未挂清单材料单列一行，不摊到专业。<br>
-        · 差额着色：<span class="is-pos">正数（有节余 / 利润）绿字</span>，<span class="is-neg">负数（超出清单价 / 超支）红字</span>，0 与缺值不着色；导出的 Excel 同一套绿/红字。<br>
-        · 金额按记录原币直接汇总，本币为人民币；外币记录未做汇率换算。<br>
-        · 导出口径与页面一致：三张工作表分别对应上述三个区块。
-    </p>
 </section>
 <?php
 $content = ob_get_clean();
