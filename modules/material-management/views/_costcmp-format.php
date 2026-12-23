@@ -47,6 +47,18 @@ if (!isset($unitLabel)) {
         return str_replace(['^2', '^3'], ['²', '³'], $text);
     };
 }
+if (!isset($signedNumber)) {
+    // 纯数值差（量差这类不是金额的差）：同样正绿负红、0 与缺值不着色。
+    $signedNumber = static function ($value, int $decimals = 2) use ($number, $signClass): string {
+        if ($value === null) {
+            return $number(null, $decimals);
+        }
+        $class = trim($signClass($value));
+        $text = $number($value, $decimals);
+
+        return $class === '' ? $text : '<span class="' . $class . '">' . $text . '</span>';
+    };
+}
 if (!isset($signedMoney)) {
     $signedMoney = static function ($value, string $empty = '—') use ($moneyOr, $signClass): string {
         if ($value === null) {

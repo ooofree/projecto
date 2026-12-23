@@ -272,6 +272,8 @@ foreach ($board['disciplines'] as $discipline) {
                     <?php foreach ($group['rows'] as $row): ?>
                         <?php
                         $deviation = $row['target'] === null ? null : round((float) $row['percent'] - (float) $row['target'], 1);
+                        // 偏差按「正绿负红」着色，0 与未排计划不着色（与全局 .is-pos / .is-neg 同一套）。
+                        $devClass = $deviation === null ? '' : ($deviation > 0.049 ? 'is-pos' : ($deviation < -0.049 ? 'is-neg' : ''));
                         $closeoutText = '';
                         ?>
                         <div class="boqprog-row"
@@ -345,7 +347,7 @@ foreach ($board['disciplines'] as $discipline) {
                             <div class="boqprog-row__state">
                                 <span data-state><?= $stateChip($row['state'], $row['stateLabel']) ?></span>
                                 <span class="boqprog-delta" data-delta>
-                                    <?= $row['target'] === null ? '未排计划' : '目标 ' . $fmt($row['target'], 1) . '%' . ($deviation === null ? '' : ' · 偏差 ' . ($deviation > 0 ? '+' : '') . $fmt($deviation, 1)) ?>
+                                    <?= $row['target'] === null ? '未排计划' : '目标 ' . $fmt($row['target'], 1) . '%' . ($deviation === null ? '' : ' · 偏差 <span class="' . $devClass . '">' . ($deviation > 0 ? '+' : '') . $fmt($deviation, 1) . '</span>') ?>
                                 </span>
                             </div>
 

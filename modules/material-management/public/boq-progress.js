@@ -213,7 +213,9 @@
                 delta.textContent = '未排计划';
             } else {
                 const difference = Number(item.percent) - Number(item.target);
-                delta.textContent = `目标 ${Number(item.target).toFixed(1)}% · 偏差 ${difference > 0 ? '+' : ''}${difference.toFixed(1)}`;
+                const tone = difference > 0.049 ? 'is-pos' : (difference < -0.049 ? 'is-neg' : '');
+                const sign = difference > 0 ? '+' : '';
+                delta.innerHTML = `目标 ${Number(item.target).toFixed(1)}% · 偏差 <span class="${tone}">${sign}${difference.toFixed(1)}</span>`;
             }
         }
     };

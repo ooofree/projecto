@@ -208,6 +208,8 @@ costComparisonCheck(substr_count($secondChartHtml, 'cmp-bar-actual') > 0, '第�
 costComparisonCheck(str_contains($secondChartHtml, '装饰') && str_contains($secondChartHtml, '电气'), '第二节柱状图行标签应是专业名');
 // 差额着色：装饰 15000 收入 − 10100 测算 = 4900，为正应给绿字 class。
 costComparisonCheck(str_contains($html, 'is-pos'), '差额为正时应输出 is-pos（绿）');
+// 量差也是差值：总表材料明细表的量差同样正绿负红（M-001 清单量100 − 测算量90 = 10）。
+costComparisonCheck(str_contains($html, 'is-pos">10.00</span>'), '总表材料明细表的量差为正也应标绿');
 $negative = $report;
 $negative['disciplines'][0]['priced_income'] = 1000.0;
 $negativeHtml = $render($negative, ['project_id' => 1, 'project_name' => '测试项目']);
@@ -316,6 +318,7 @@ costComparisonCheck(str_contains($decorHtml, 'class="cmp-row" transform='), '专
 costComparisonCheck(str_contains($decorHtml, 'data-cmp-layout='), '专业页图表应输出重排用的几何参数');
 costComparisonCheck(str_contains($decorHtml, 'data-v="') && str_contains($decorHtml, 'data-tick="0.25"'), '专业页柱应带原始金额、刻度带比例，供前台按可见系列重定比例尺');
 costComparisonCheck(str_contains($decorHtml, 'title="清单量 − 测算量">量差</th>'), '专业页明细表应在测算量后带量差列（与总表材料明细表同列）');
+costComparisonCheck(str_contains($decorHtml, 'is-pos">10.00</span>'), '专业页量差为正应着色为绿（与差额同一套正绿负红）');
 $elecHtml = $renderDiscipline($elecPage, ['project_id' => 1, 'project_name' => '测试项目']);
 costComparisonCheck(str_contains($elecHtml, '灯具'), '电气页应含灯具');
 costComparisonCheck(str_contains($elecHtml, '未测算量'), '电气页 m3 没录测算量，图上应标未测算量');
@@ -385,6 +388,19 @@ costComparisonCheck(($sheets[2]['headers'][3] ?? '') === '差额(清单-实际)'
 $accentCells = $sheets[1]['options']['accentCells'] ?? [];
 costComparisonCheck(in_array('up', $accentCells, true), '材料表应有标绿的正差额');
 costComparisonCheck(!in_array('down', $accentCells, true), '测试数据没有超支，不应出现红字');
+// 量差也是差值：导出侧同样正绿负红（单专业表 H 列、三价表 J 列）。
+$qtyDiffAccents = array_filter(
+    ($disciplineSheets[0]['options']['accentCells'] ?? []),
+    static fn ($tone, $cell) => $tone === 'up' && str_starts_with((string) $cell, 'H'),
+    ARRAY_FILTER_USE_BOTH
+);
+costComparisonCheck($qtyDiffAccents !== [], '单专业表量差为正应标绿（H 列）');
+$threeQtyAccents = array_filter(
+    ($sheets[3]['options']['accentCells'] ?? []),
+    static fn ($tone, $cell) => $tone === 'up' && str_starts_with((string) $cell, 'J'),
+    ARRAY_FILTER_USE_BOTH
+);
+costComparisonCheck($threeQtyAccents !== [], '三价对比表量差为正应标绿（J 列）');
 $plainXlsx = tempnam(sys_get_temp_dir(), 'costcmp-xlsx-');
 file_put_contents($plainXlsx, \ProjectO\Export\XlsxWorkbook::build('着色', ['差额'], [[12.5], [-9.0]], [
     'accentCells' => ['A2' => 'up', 'A3' => 'down'],

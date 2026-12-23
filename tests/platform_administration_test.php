@@ -66,6 +66,7 @@ $db->exec(
         password_hash TEXT NOT NULL,
         country_code TEXT NOT NULL,
         timezone TEXT,
+        theme TEXT,
         is_active INTEGER NOT NULL
     )'
 );
@@ -356,6 +357,11 @@ platformAdminCheck(
 platformAdminCheck(
     !str_contains($adminHtml, 'PHP 版本') && !str_contains($adminHtml, '查看材料样品'),
     'Only the active settings section should be rendered.'
+);
+platformAdminCheck(
+    !str_contains($adminHtml, '<select name="theme">')
+        && str_contains($adminHtml, '页面主题已改为个人设置'),
+    'The page theme must no longer be a platform setting; it belongs to each user.'
 );
 
 $_GET = ['page' => 'admin', 'section' => 'runtime'];

@@ -30,7 +30,7 @@ function layoutSchema(PDO $db): void
 {
     $db->exec('CREATE TABLE Projects (project_id INTEGER PRIMARY KEY, project_name TEXT, start_date TEXT, end_date TEXT, status TEXT)');
     $db->exec('CREATE TABLE project_foundation_archive_records (archive_id INTEGER PRIMARY KEY AUTOINCREMENT, entity_type TEXT, entity_id INTEGER, project_id INTEGER, archived_by INTEGER, archived_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE (entity_type, entity_id))');
-    $db->exec('CREATE TABLE Users (user_id INTEGER PRIMARY KEY, is_active INTEGER, timezone TEXT)');
+    $db->exec('CREATE TABLE Users (user_id INTEGER PRIMARY KEY, is_active INTEGER, timezone TEXT, theme TEXT)');
     $db->exec('CREATE TABLE Roles (role_id INTEGER PRIMARY KEY)');
     $db->exec('CREATE TABLE User_Roles (user_id INTEGER, role_id INTEGER)');
     $db->exec('CREATE TABLE Permissions (permission_id INTEGER PRIMARY KEY, permission_name TEXT)');
@@ -259,6 +259,34 @@ layoutCheck(
         && !str_contains($limitedHtml, $materialsGroup)
         && !str_contains($limitedHtml, '<p class="sidebar-label">施工管理</p>'),
     'Sidebar entries must never exceed the viewer permissions.'
+);
+
+// 6. Page theme is a per-user preference: the top bar carries the switch, an
+// account without a choice follows the platform default, and a chosen theme
+// overrides it on every signed-in page.
+layoutGrant($db, ['view_projects', 'view_project_spaces', 'view_materials', 'manage_platform']);
+$themeSession = ['user_id' => 1, 'username' => 'admin', 'csrf_token' => 'layout-token'];
+$defaultThemeHtml = layoutRender($db, 'projects', $themeSession);
+layoutCheck(
+    str_contains($defaultThemeHtml, '<body class="theme-light"')
+        && str_contains($defaultThemeHtml, 'name="action" value="profile.theme"')
+        && str_contains($defaultThemeHtml, 'name="theme" value="dark"')
+        && str_contains($defaultThemeHtml, 'name="return" value="?page=projects"')
+        && str_contains($defaultThemeHtml, '切换为深色主题'),
+    'Without a personal choice the page must use the platform theme and the top bar must offer the opposite one.'
+);
+$db->exec("UPDATE Users SET theme = 'dark' WHERE user_id = 1");
+$userThemeHtml = layoutRender($db, 'projects', $themeSession);
+layoutCheck(
+    str_contains($userThemeHtml, '<body class="theme-dark"')
+        && str_contains($userThemeHtml, 'name="theme" value="light"')
+        && str_contains($userThemeHtml, '切换为浅色主题'),
+    'A personal theme must override the platform default and flip the top-bar switch target.'
+);
+$db->exec('UPDATE Users SET theme = NULL WHERE user_id = 1');
+layoutCheck(
+    str_contains(layoutRender($db, 'projects', $themeSession), '<body class="theme-light"'),
+    'Clearing the personal theme must fall back to the platform theme again.'
 );
 
 echo "Layout V2.1 smoke test passed.\n";

@@ -36,6 +36,7 @@ $db->exec(
         display_name TEXT,
         password_hash TEXT NOT NULL,
         timezone TEXT,
+        theme TEXT,
         is_active INTEGER NOT NULL
     )'
 );
@@ -169,6 +170,44 @@ profileServiceExpectStatus(
 profileServiceCheck(
     (string) $db->query('SELECT display_name FROM Users WHERE user_id = 1')->fetchColumn() === '王五',
     'An invalid timezone must not leave a half-applied display-name change behind.'
+);
+
+// Page theme is a personal preference stored on the account, not a platform setting.
+$service->saveTheme(1, 'dark');
+profileServiceCheck(
+    (string) $db->query('SELECT theme FROM Users WHERE user_id = 1')->fetchColumn() === 'dark',
+    'A chosen page theme must be stored on the signed-in account.'
+);
+$service->saveTheme(1, 'light');
+profileServiceCheck(
+    (string) $db->query('SELECT theme FROM Users WHERE user_id = 1')->fetchColumn() === 'light',
+    'Switching the page theme must overwrite the previous choice.'
+);
+profileServiceExpectStatus(
+    fn () => $service->saveTheme(1, 'solarized'),
+    422,
+    'Unsupported theme values must be rejected.'
+);
+profileServiceCheck(
+    (string) $db->query('SELECT theme FROM Users WHERE user_id = 1')->fetchColumn() === 'light',
+    'A rejected theme must not overwrite the stored choice.'
+);
+profileServiceExpectStatus(
+    fn () => $service->saveTheme(0, 'dark'),
+    401,
+    'An invalid session user must not save a theme.'
+);
+$service->saveTheme(1, ' ');
+profileServiceCheck(
+    $db->query('SELECT theme FROM Users WHERE user_id = 1')->fetchColumn() === null,
+    'An empty theme must clear the preference so the platform default applies.'
+);
+$themeAuditRows = $db->query(
+    "SELECT COUNT(*) FROM audit_logs WHERE action = 'profile.theme.update'"
+)->fetchColumn();
+profileServiceCheck(
+    (int) $themeAuditRows === 3,
+    'Every accepted theme change must be audited exactly once.'
 );
 
 echo "Profile service tests passed.\n";

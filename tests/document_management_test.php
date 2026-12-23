@@ -133,6 +133,7 @@ $db->exec(
         username TEXT NOT NULL,
         display_name TEXT,
         timezone TEXT,
+        theme TEXT,
         is_active INTEGER NOT NULL DEFAULT 1
     )"
 );
@@ -1722,6 +1723,12 @@ documentTestCheck(
         && str_contains($profilePage, 'name="new_password_confirmation"')
         && str_contains($profilePage, 'value="profile.password"'),
     'Personal settings must expose self-service password change.'
+);
+documentTestCheck(
+    str_contains($profilePage, '<h2>页面主题</h2>')
+        && str_contains($profilePage, 'value="profile.theme"')
+        && str_contains($profilePage, 'name="theme"'),
+    'Personal settings must own the page theme instead of the platform settings.'
 );
 
 Support::setDisplayTimezone('Asia/Shanghai');

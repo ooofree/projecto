@@ -18,7 +18,7 @@ $db->exec('PRAGMA foreign_keys = ON');
 
 $db->exec('CREATE TABLE Projects (project_id INTEGER PRIMARY KEY, project_name TEXT, start_date TEXT, end_date TEXT, status TEXT)');
 $db->exec('CREATE TABLE project_foundation_archive_records (archive_id INTEGER PRIMARY KEY AUTOINCREMENT, entity_type TEXT, entity_id INTEGER, project_id INTEGER, archived_by INTEGER, archived_at TEXT, UNIQUE(entity_type, entity_id))');
-$db->exec('CREATE TABLE Users (user_id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT, display_name TEXT, country_code TEXT, is_active INTEGER, timezone TEXT)');
+$db->exec('CREATE TABLE Users (user_id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT, display_name TEXT, country_code TEXT, is_active INTEGER, timezone TEXT, theme TEXT)');
 $db->exec('CREATE TABLE Roles (role_id INTEGER PRIMARY KEY, role_name TEXT)');
 $db->exec('CREATE TABLE User_Roles (user_id INTEGER, role_id INTEGER)');
 $db->exec('CREATE TABLE Permissions (permission_id INTEGER PRIMARY KEY AUTOINCREMENT, permission_name TEXT UNIQUE, display_name TEXT, description TEXT, module TEXT)');
@@ -153,6 +153,8 @@ foreach (['清单进度驱动器', '金额加权', '按项完成度', 'boqprog-g
 }
 boqSmokeCheck(str_contains($html, 'app-sidebar') && str_contains($html, '<html'), '页面未套全局布局。');
 boqSmokeCheck(str_contains($html, '?page=boq-progress'), '页内导航应包含清单进度入口。');
+// 偏差是差值：落后计划为负数必须标红、按正绿负红同一套（筒灯 30% 对目标 50%＝−20）。
+boqSmokeCheck(str_contains($html, '偏差 <span class="is-neg">-20.0</span>'), '进度偏差为负应输出 is-neg 红字。');
 echo "PASS  GET boq-progress 渲染正常（双口径 + 分组卡 + 布局）\n";
 
 // ---- 入口：招标清单页的互链（招清单页依赖 BOM 全量 schema，这里只校验视图里的入口） ----

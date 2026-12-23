@@ -705,6 +705,10 @@ final class CostComparisonService
                 $collectedItems++;
                 $totalActual += (float) ($row['actual_amount'] ?? 0.0);
             }
+            // 量差＝清单量−测算量，与页面表格同一算法；任一边缺就写「—」，不按 0 顶替
+            $qtyDiff = ($row['boq_qty'] !== null && $row['est_qty'] !== null)
+                ? $this->roundQty((float) $row['boq_qty'] - (float) $row['est_qty'])
+                : '—';
             $rows[] = [
                 (string) $row['material_code'],
                 (string) $row['material_name'],
@@ -713,10 +717,7 @@ final class CostComparisonService
                 $row['boq_unit_price'] === null ? '未知' : $this->roundMoney($row['boq_unit_price']),
                 $this->roundMoney($row['boq_amount'] ?? 0.0),
                 $row['est_qty'] === null ? '未录入' : $this->roundQty($row['est_qty']),
-                // 量差＝清单量−测算量，与页面表格同一算法；任一边缺就写「—」，不按 0 顶替
-                ($row['boq_qty'] !== null && $row['est_qty'] !== null)
-                    ? $this->roundQty((float) $row['boq_qty'] - (float) $row['est_qty'])
-                    : '—',
+                $qtyDiff,
                 $row['measured_unit_cost'] === null ? '未组价' : $this->roundMoney($row['measured_unit_cost']),
                 $row['measured_amount'] === null
                     ? ($row['measured_unit_cost'] === null ? '未组价' : '未测算量')
@@ -730,6 +731,10 @@ final class CostComparisonService
                     : $this->roundMoney($row['diff_actual']),
             ];
             $rowNumber = 7 + count($rows) - 1;
+            // 量差也是差值，与差额同一套绿/红（H 列）。
+            if (is_float($qtyDiff) && ($accent = $this->accentFor($qtyDiff)) !== null) {
+                $accents['H' . $rowNumber] = $accent;
+            }
             if (($accent = $this->accentFor($row['diff_cost'] ?? null)) !== null) {
                 $accents['L' . $rowNumber] = $accent;
             }
@@ -777,7 +782,7 @@ final class CostComparisonService
                 'meta' => [
                     $printedAt,
                     '范围: ' . $groupName . ' · ' . $dataCount . ' 个材料（只含本专业已挂材料的清单项）',
-                    '口径: 清单合价＝清单量×甲方综合单价（不含税）；测算成本＝BOM单价×测算量；量差＝清单量−测算量；实际净额＝实际费用记录净额；差额正绿负红，缺值写未组价/未测算量/未接入',
+                    '口径: 清单合价＝清单量×甲方综合单价（不含税）；测算成本＝BOM单价×测算量；量差＝清单量−测算量；实际净额＝实际费用记录净额；量差与差额都按正绿负红着色，缺值写未组价/未测算量/未接入',
                 ],
                 'fixedWidths' => [0 => 16.0, 1 => 32.0, 2 => 8.0, 3 => 12.0, 4 => 12.0, 5 => 14.0, 6 => 10.0, 7 => 10.0, 8 => 12.0, 9 => 14.0, 10 => 14.0, 11 => 14.0, 12 => 14.0],
                 'highlightRows' => $highlightRows,
@@ -805,6 +810,10 @@ final class CostComparisonService
             'unestimated' => '未测算量',
         ];
         foreach ($three['rows'] as $row) {
+            // 量差＝清单量−测算量，与页面材料明细表同一算法；任一边缺就写「—」
+            $qtyDiff = ($row['boq_qty'] !== null && $row['est_qty'] !== null)
+                ? $this->roundQty((float) $row['boq_qty'] - (float) $row['est_qty'])
+                : '—';
             $rows[] = [
                 (string) $row['group_name'],
                 (string) $row['material_code'],
@@ -815,10 +824,7 @@ final class CostComparisonService
                 $row['boq_unit_price'] === null ? '未知' : $this->roundMoney($row['boq_unit_price']),
                 $this->roundMoney($row['boq_amount'] ?? 0.0),
                 $row['est_qty'] === null ? '未录入' : $this->roundQty($row['est_qty']),
-                // 量差＝清单量−测算量，与页面材料明细表同一算法；任一边缺就写「—」
-                ($row['boq_qty'] !== null && $row['est_qty'] !== null)
-                    ? $this->roundQty((float) $row['boq_qty'] - (float) $row['est_qty'])
-                    : '—',
+                $qtyDiff,
                 $row['measured_unit_cost'] === null ? '未组价' : $this->roundMoney($row['measured_unit_cost']),
                 $row['measured_amount'] === null ? ($row['measured_unit_cost'] === null ? '未组价' : '未测算量') : $this->roundMoney($row['measured_amount']),
                 $row['actual_amount'] === null
@@ -831,6 +837,10 @@ final class CostComparisonService
                 $statusLabels[$row['status']] ?? '未知',
             ];
             $rowNumber = 7 + count($rows) - 1;
+            // 量差也是差值（J 列），与差额同一套绿/红。
+            if (is_float($qtyDiff) && ($accent = $this->accentFor($qtyDiff)) !== null) {
+                $accents['J' . $rowNumber] = $accent;
+            }
             if (($accent = $this->accentFor($row['diff_cost'] ?? null)) !== null) {
                 $accents['N' . $rowNumber] = $accent;
             }
@@ -848,7 +858,7 @@ final class CostComparisonService
                 'meta' => [
                     $printedAt,
                     '范围: 全部专业 · 三价对比含全部专业的材料',
-                    '口径: 清单合价＝清单量×甲方综合单价（不含税）；测算成本＝BOM单价（组价成本单价）×测算量；量差＝清单量−测算量；实际净额＝实际费用记录净额；清单-测算含「清单量 vs 测算量」的量差，差额正绿负红',
+                    '口径: 清单合价＝清单量×甲方综合单价（不含税）；测算成本＝BOM单价（组价成本单价）×测算量；量差＝清单量−测算量；实际净额＝实际费用记录净额；清单-测算含「清单量 vs 测算量」的量差，量差与差额都按正绿负红着色',
                 ],
                 'fixedWidths' => [0 => 18.0, 1 => 16.0, 2 => 30.0, 3 => 8.0, 4 => 8.0, 5 => 12.0, 6 => 12.0, 7 => 14.0, 8 => 10.0, 9 => 10.0, 10 => 12.0, 11 => 14.0, 12 => 14.0, 13 => 14.0, 14 => 14.0, 15 => 12.0],
                 'accentCells' => $accents,

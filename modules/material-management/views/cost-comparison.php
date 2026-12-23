@@ -450,7 +450,7 @@ $disciplineHref = static function (array $row): ?string {
                             <td><?= $escape($unitLabel($row['unit'])) ?></td>
                             <td class="costcmp-num"><?= $number($row['boq_qty'], 2) ?></td>
                             <td class="costcmp-num"><?= $number($row['estimate_qty'], 2) ?></td>
-                            <td class="costcmp-num"><?= $number($qtyDiff, 2) ?></td>
+                            <td class="costcmp-num"><?= $signedNumber($qtyDiff, 2) ?></td>
                             <td class="costcmp-num"><?= $money($row['unit_cost']) ?></td>
                             <td class="costcmp-num"><?= $moneyOr($row['target_cost'], $row['unit_cost'] === null ? '未组价' : '未测算量') ?></td>
                             <td class="costcmp-num"><?= $moneyOr($row['actual_cost'], '未归集') ?></td>

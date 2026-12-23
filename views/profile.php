@@ -39,6 +39,31 @@ ob_start();
     </form>
 </section>
 
+<section class="panel" id="theme">
+    <div class="panel-heading">
+        <div>
+            <h2>页面主题</h2>
+            <p class="muted">主题跟随你自己的账号，不影响其他用户。也可以直接点顶栏的图标快速切换深浅色。</p>
+        </div>
+    </div>
+    <form method="post" action="" class="form-grid">
+        <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+        <input type="hidden" name="action" value="profile.theme">
+        <input type="hidden" name="return" value="?page=profile">
+        <label>
+            页面主题
+            <select name="theme">
+                <option value="" <?= $userTheme === '' ? 'selected' : '' ?>>跟随平台默认（<?= $defaultTheme === 'dark' ? '深色' : '浅色' ?>）</option>
+                <option value="light" <?= $userTheme === 'light' ? 'selected' : '' ?>>浅色</option>
+                <option value="dark" <?= $userTheme === 'dark' ? 'selected' : '' ?>>深色</option>
+            </select>
+        </label>
+        <div class="field-wide">
+            <button class="button button-primary" type="submit">保存主题</button>
+        </div>
+    </form>
+</section>
+
 <section class="panel" id="password">
     <div class="panel-heading">
         <div>

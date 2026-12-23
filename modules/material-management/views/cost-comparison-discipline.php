@@ -300,7 +300,7 @@ foreach ($rows as $row) {
     <div class="panel-heading">
         <div>
             <h2><?= $escape($groupName) ?> · 三价明细</h2>
-            <span class="muted"><?= $materialCount ?> 个材料 · 差额正绿负红</span>
+            <span class="muted"><?= $materialCount ?> 个材料 · 差值正绿负红</span>
         </div>
     </div>
     <?php if ($rows === []): ?>
@@ -335,7 +335,7 @@ foreach ($rows as $row) {
                         <td class="costcmp-num"><?= $moneyOr($row['boq_unit_price'], '未知') ?></td>
                         <td class="costcmp-num"><?= $money($row['boq_amount']) ?></td>
                         <td class="costcmp-num"><?= $row['est_qty'] === null ? '<span class="muted">未录入</span>' : $number($row['est_qty'], 2) ?></td>
-                        <td class="costcmp-num"><?= $number(($row['boq_qty'] !== null && $row['est_qty'] !== null) ? (float) $row['boq_qty'] - (float) $row['est_qty'] : null, 2) ?></td>
+                        <td class="costcmp-num"><?= $signedNumber(($row['boq_qty'] !== null && $row['est_qty'] !== null) ? (float) $row['boq_qty'] - (float) $row['est_qty'] : null, 2) ?></td>
                         <td class="costcmp-num"><?= $moneyOr($row['measured_unit_cost'], '未组价') ?></td>
                         <td class="costcmp-num"><?= $moneyOr($row['measured_amount'], $row['measured_unit_cost'] === null ? '未组价' : '未测算量') ?></td>
                         <td class="costcmp-num"><?= $moneyOr($row['actual_amount'], $actualConnected ? '未归集' : '未接入') ?></td>
