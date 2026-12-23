@@ -24,8 +24,10 @@
         "GET demand-summary": "demand-summary",
         "GET tender-list": "tender-list",
         "GET material-cost-summary": "material-cost-summary",
+        "GET cost-comparison": "cost-comparison",
         "GET boq-progress": "boq-progress",
         "POST material.cost_summary.export": "cost_summary.export",
+        "POST material.cost_comparison.export": "cost_comparison.export",
         "POST material.category.save": "category.save",
         "POST material.category.delete": "category.delete",
         "POST material.save": "material.save",
@@ -81,7 +83,8 @@
         "quotations.js",
         "brands.js",
         "boq-progress.css",
-        "boq-progress.js"
+        "boq-progress.js",
+        "cost-comparison.css"
     ],
     "migrations": [
         "database/migrations"

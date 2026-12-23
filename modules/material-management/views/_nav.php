@@ -12,6 +12,7 @@ foreach ([
     ['quotations', 'quotations', '报价'],
     ['tenders', 'tender-list', '招标清单'],
     ['boqProgress', 'boq-progress', '清单进度'],
+    ['costComparison', 'cost-comparison', '清单成本对比'],
     ['samples', 'samples', '样品跟踪'],
 ] as [$key, $page, $label]) {
     if (!empty($nav[$key])) {

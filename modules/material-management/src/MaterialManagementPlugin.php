@@ -29,6 +29,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
     private TenderBoqService $tenderBoq;
     private BoqProgressService $boqProgress;
     private MaterialDemandService $materialDemand;
+    private CostComparisonService $costComparison;
     private ?ObjectStorageInterface $imageStorage;
 
     public function __construct(private readonly PluginContext $context)
@@ -39,6 +40,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         $this->tenderBoq = new TenderBoqService($context->db);
         $this->boqProgress = new BoqProgressService($context->db, $this->tenderBoq);
         $this->materialDemand = new MaterialDemandService($context->db);
+        $this->costComparison = new CostComparisonService($context->db);
         // Sample images use the shared platform object storage; without an
         // environment-injected adapter, fall back to the database-configured
         // R2 adapter managed from the document module's system settings.
@@ -64,6 +66,8 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'boq-progress' => $this->boqProgressIndex($input),
             'material-cost-summary' => $this->materialCostSummaryIndex($input),
             'cost_summary.export' => $this->exportCostSummary($input),
+            'cost-comparison' => $this->costComparisonIndex($input),
+            'cost_comparison.export' => $this->exportCostComparison($input),
             'category.save' => $this->saveCategory($input),
             'category.delete' => $this->deleteCategory($input),
             'material.save' => $this->saveMaterial($input),
@@ -693,6 +697,68 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'material.cost_summary.export',
             'Exported ' . count($summary['rows']) . ' material cost-summary rows for project ' . $projectId
                 . ($filterNotes === [] ? ' (all disciplines).' : ' (' . implode('; ', $filterNotes) . ').')
+        );
+
+        return PluginResponse::download(
+            $fileName,
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            $body
+        );
+    }
+
+    /**
+     * 清单成本对比（三向对比报表）：清单收入 / 测算成本 / 实际成本。
+     * 只读聚合，口径集中在 CostComparisonService，页面不另算一套；
+     * 实际成本未接入时显示「未接入」，不按 0 参与差额。
+     */
+    private function costComparisonIndex(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'view_projects');
+        $project = $this->context->requireCurrentProject();
+        $projectId = (int) $project['project_id'];
+
+        $filters = [
+            'discipline' => is_string($input['discipline'] ?? null) ? trim((string) $input['discipline']) : '',
+        ];
+
+        return $this->context->view('cost-comparison.php', [
+            'title' => '清单成本对比',
+            'currentProject' => $project,
+            'report' => $this->costComparison->report($projectId, $filters['discipline']),
+            'filters' => $filters,
+            'moduleAssetVersions' => [
+                'cost-comparison.css' => $this->context->assetVersion('material.management', 'cost-comparison.css'),
+            ],
+            'nav' => $this->nav(),
+        ]);
+    }
+
+    /**
+     * 清单成本对比导出：三张工作表对应页面的三个区块（清单与测算 / 测算与实际 / 清单与实际）。
+     * 缺数据显示「未接入」/「未归集」，不按 0 计；合计行高亮。
+     */
+    private function exportCostComparison(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'view_projects');
+        $project = $this->context->requireCurrentProject();
+        $projectId = (int) $project['project_id'];
+
+        $discipline = is_string($input['discipline'] ?? null) ? trim((string) $input['discipline']) : '';
+        $sheets = $this->costComparison->exportSheets($projectId, (string) $project['project_name'], $discipline);
+
+        $exportDay = Support::nowLocal('Ymd');
+        $exportSequence = Support::nextDailySequence($this->context->db, 'material.cost_comparison.export_sequence', $exportDay);
+        $projectLabel = Support::safeFileSegment((string) $project['project_name']) ?: '项目';
+        $fileName = '清单成本对比_' . $projectLabel . '_' . $exportDay . '_' . $exportSequence . '.xlsx';
+
+        $body = XlsxWorkbook::buildSheets($sheets);
+        Support::audit(
+            $this->context->db,
+            'material.cost_comparison.export',
+            'Exported cost comparison for project ' . $projectId
+                . ' (discipline: ' . ($discipline === '' ? 'all' : $discipline) . ').'
         );
 
         return PluginResponse::download(
@@ -2851,6 +2917,8 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
                 && Support::hasPermission($this->context->db, 'view_projects'),
             'costSummary' => Support::hasPermission($this->context->db, 'view_tenders')
                 && Support::hasPermission($this->context->db, 'view_projects'),
+            'costComparison' => Support::hasPermission($this->context->db, 'view_tenders')
+                && Support::hasPermission($this->context->db, 'view_projects'),
             'boqProgress' => Support::hasPermission($this->context->db, 'view_tenders')
                 && Support::hasPermission($this->context->db, 'view_projects'),
         ];
@@ -2881,6 +2949,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             ['quotations', 'quotations', '供应商报价', '￥', 'supply', 40],
             ['tenders', 'tender-list', '招标清单', '☷', 'projects', 30],
             ['boqProgress', 'boq-progress', '清单进度', '◔', 'projects', 40],
+            ['costComparison', 'cost-comparison', '清单成本对比', '◨', 'projects', 45],
             ['demandSummary', 'demand-summary', '子材料数量汇总', '⇲', 'estimates', 20],
             ['costSummary', 'material-cost-summary', '材料成本汇总', '⌗', 'estimates', 25],
             ['estimates', 'estimates', '材料测算', '∑', 'estimates', 30],

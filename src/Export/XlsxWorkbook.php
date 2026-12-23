@@ -26,6 +26,12 @@ final class XlsxWorkbook
     private const STYLE_SUMMARY = 4;
     private const STYLE_FOOTER = 5;
     private const STYLE_FOOTER_RIGHT = 6;
+    // 正负差额着色（2026-12-23）：差额为正（有节余/利润）用绿字，为负（超支）用红字，
+    // 与页面 is-pos / is-neg 同一套语义。0 或空值不着色，走普通样式。
+    private const STYLE_UP = 7;
+    private const STYLE_DOWN = 8;
+    private const STYLE_SUMMARY_UP = 9;
+    private const STYLE_SUMMARY_DOWN = 10;
 
     private const TITLE_ROW_HEIGHT = 30;
     private const IMAGE_ROW_HEIGHT = 85;
@@ -53,6 +59,7 @@ final class XlsxWorkbook
      *     images?: list<array{row: int, column: int, bytes: string, extension: string, hyperlink?: string}>,
      *     fixedWidths?: array<int, float>,
      *     highlightRows?: list<int>,
+     *     accentCells?: array<string, 'up'|'down'>,
      *     outlineLevels?: array<int, int>
      * } $options
      */
@@ -107,6 +114,19 @@ final class XlsxWorkbook
                 $highlightRows[$highlightRow] = true;
             }
         }
+        // 正负差额着色（2026-12-23）：键为单元格引用（如 "G8"），值为 up（绿）/ down（红）。
+        // 只认合法引用与两个方向，其余忽略，避免调用方拼错时静默改颜色。
+        $accentByRow = [];
+        foreach (is_array($options['accentCells'] ?? null) ? $options['accentCells'] : [] as $reference => $direction) {
+            if (!is_string($reference) || !preg_match('/^([A-Z]{1,3})([1-9][0-9]*)$/i', $reference, $match)) {
+                continue;
+            }
+            $direction = strtolower((string) $direction);
+            if ($direction !== 'up' && $direction !== 'down') {
+                continue;
+            }
+            $accentByRow[(int) $match[2]][strtoupper($match[1])] = $direction;
+        }
         // 行分组（2026-11-23）：Excel 大纲级别，明细行给 1 级、汇总行留 0 级，
         // 用户点左侧 +/- 即可折叠/展开每种材料。只接受 1–7 级与存在的行号。
         $outlineLevels = [];
@@ -153,8 +173,12 @@ final class XlsxWorkbook
                 : '';
             $rowStyle = isset($highlightRows[$rowNumber]) ? self::STYLE_SUMMARY : self::STYLE_BODY;
             $outline = isset($outlineLevels[$rowNumber]) ? ' outlineLevel="' . $outlineLevels[$rowNumber] . '"' : '';
+            $rowAccents = $accentByRow[$rowNumber] ?? [];
+            $cellsXml = $rowAccents === []
+                ? self::rowCells($rowNumber, $values, $rowStyle)
+                : self::rowCellsAccented($rowNumber, $values, $rowStyle, $rowAccents);
             $xmlRows[] = '<row r="' . $rowNumber . '"' . $height . $outline . '>'
-                . self::rowCells($rowNumber, $values, $rowStyle)
+                . $cellsXml
                 . '</row>';
         }
         $lastRowNumber = max($rowNumber, $headerRowNumber);
@@ -317,6 +341,31 @@ final class XlsxWorkbook
         $cells = '';
         foreach (array_values($values) as $index => $value) {
             $cells .= self::cellXml($rowNumber, $index, $value, $style);
+        }
+
+        return $cells;
+    }
+
+    /**
+     * 逐格指定绿/红字：只有被点名的列换样式，其余保持原行样式（含合计行底色）。
+     *
+     * @param list<string|int|float|XlsxFormula|null> $values
+     * @param array<string, 'up'|'down'> $accents 列字母 → 方向
+     */
+    private static function rowCellsAccented(int $rowNumber, array $values, int $style, array $accents): string
+    {
+        $summary = $style === self::STYLE_SUMMARY;
+        $cells = '';
+        foreach (array_values($values) as $index => $value) {
+            $column = self::columnName($index + 1);
+            $direction = $accents[$column] ?? null;
+            $cellStyle = $style;
+            if ($direction === 'up') {
+                $cellStyle = $summary ? self::STYLE_SUMMARY_UP : self::STYLE_UP;
+            } elseif ($direction === 'down') {
+                $cellStyle = $summary ? self::STYLE_SUMMARY_DOWN : self::STYLE_DOWN;
+            }
+            $cells .= self::cellXml($rowNumber, $index, $value, $cellStyle);
         }
 
         return $cells;
@@ -608,10 +657,12 @@ final class XlsxWorkbook
     {
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<fonts count="3">'
+            . '<fonts count="5">'
             . '<font><sz val="11"/><name val="Calibri"/></font>'
             . '<font><b/><sz val="16"/><name val="Calibri"/></font>'
             . '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'
+            . '<font><sz val="11"/><color rgb="FF0B7A3B"/><name val="Calibri"/></font>'
+            . '<font><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/></font>'
             . '</fonts>'
             . '<fills count="4">'
             . '<fill><patternFill patternType="none"/></fill>'
@@ -630,7 +681,7 @@ final class XlsxWorkbook
             . '</border>'
             . '</borders>'
             . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-            . '<cellXfs count="7">'
+            . '<cellXfs count="11">'
             . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
             . '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
             . '<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
@@ -638,6 +689,10 @@ final class XlsxWorkbook
             . '<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
             . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
             . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>'
+            . '<xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
+            . '<xf numFmtId="0" fontId="4" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
+            . '<xf numFmtId="0" fontId="3" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
+            . '<xf numFmtId="0" fontId="4" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
             . '</cellXfs>'
             . '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
             . '</styleSheet>';

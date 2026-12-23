@@ -1,0 +1,160 @@
+/*
+ * 清单成本对比（三向对比报表）专用样式。
+ * 只负责这一页的指标卡、数字列、柱状图；通用表格与面板沿用 app.css。
+ */
+
+.costcmp-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px;
+    margin: 0 0 16px;
+}
+
+.costcmp-metric {
+    padding: 13px 15px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+
+.costcmp-metric__label {
+    display: block;
+    color: var(--text-tertiary);
+    font-size: .6875rem;
+    font-weight: 650;
+    letter-spacing: .04em;
+}
+
+.costcmp-metric__value {
+    display: block;
+    margin: 4px 0 2px;
+    font-size: 1.25rem;
+    font-weight: 720;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.02em;
+}
+
+.costcmp-metric__value.is-unknown {
+    color: var(--text-tertiary);
+    font-size: 1rem;
+    font-weight: 620;
+}
+
+.costcmp-metric__sub {
+    display: block;
+    color: var(--text-tertiary);
+    font-size: .6875rem;
+    line-height: 1.45;
+}
+
+.costcmp-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.costcmp-table td.costcmp-num,
+.costcmp-table th.costcmp-num {
+    text-align: right;
+}
+
+.costcmp-detail summary {
+    cursor: pointer;
+    padding: 10px 14px;
+    color: var(--text-secondary);
+    font-size: .75rem;
+    font-weight: 650;
+}
+
+.costcmp-chart {
+    padding: 4px 14px 14px;
+}
+
+.costcmp-chart svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-width: 900px;
+}
+
+.costcmp-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin: 6px 0 10px;
+    color: var(--text-tertiary);
+    font-size: .6875rem;
+}
+
+.costcmp-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.costcmp-legend i {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+}
+
+.costcmp-legend .is-income {
+    background: var(--brand);
+}
+
+.costcmp-legend .is-actual {
+    background: var(--status-warning-text);
+}
+
+.costcmp-chart .cmp-axis {
+    fill: var(--text-tertiary);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+}
+
+.costcmp-chart .cmp-label {
+    fill: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.costcmp-chart .cmp-track {
+    fill: var(--surface-2, #f0f2f5);
+}
+
+.costcmp-chart .cmp-bar-income {
+    fill: var(--brand);
+}
+
+.costcmp-chart .cmp-bar-actual {
+    fill: var(--status-warning-text);
+}
+
+.costcmp-chart .cmp-empty {
+    fill: transparent;
+    stroke: var(--border-strong);
+    stroke-dasharray: 3 3;
+}
+
+.costcmp-chart .cmp-empty-text {
+    fill: var(--text-tertiary);
+    font-size: 10px;
+}
+
+.costcmp-note {
+    margin: 12px 0 0;
+    color: var(--text-tertiary);
+    font-size: .75rem;
+    line-height: 1.6;
+}
+
+.costcmp-note--inset {
+    margin: 12px 17px 16px;
+}
+
+@media (max-width: 640px) {
+    .costcmp-metric__value {
+        font-size: 1.1rem;
+    }
+}
