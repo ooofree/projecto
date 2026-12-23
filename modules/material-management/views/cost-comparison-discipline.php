@@ -323,6 +323,7 @@ foreach ($rows as $row) {
                     <th class="costcmp-num">清单单价</th>
                     <th class="costcmp-num">清单合价</th>
                     <th class="costcmp-num">测算量</th>
+                    <th class="costcmp-num" title="清单量 − 测算量">量差</th>
                     <th class="costcmp-num">BOM单价</th>
                     <th class="costcmp-num">测算成本</th>
                     <th class="costcmp-num">实际净额</th>
@@ -340,6 +341,7 @@ foreach ($rows as $row) {
                         <td class="costcmp-num"><?= $moneyOr($row['boq_unit_price'], '未知') ?></td>
                         <td class="costcmp-num"><?= $money($row['boq_amount']) ?></td>
                         <td class="costcmp-num"><?= $row['est_qty'] === null ? '<span class="muted">未录入</span>' : $number($row['est_qty'], 2) ?></td>
+                        <td class="costcmp-num"><?= $number(($row['boq_qty'] !== null && $row['est_qty'] !== null) ? (float) $row['boq_qty'] - (float) $row['est_qty'] : null, 2) ?></td>
                         <td class="costcmp-num"><?= $moneyOr($row['measured_unit_cost'], '未组价') ?></td>
                         <td class="costcmp-num"><?= $moneyOr($row['measured_amount'], $row['measured_unit_cost'] === null ? '未组价' : '未测算量') ?></td>
                         <td class="costcmp-num"><?= $moneyOr($row['actual_amount'], $actualConnected ? '未归集' : '未接入') ?></td>
@@ -350,6 +352,7 @@ foreach ($rows as $row) {
                 <tr class="costcmp-total">
                     <td colspan="5">合计（<?= $materialCount ?> 个材料）</td>
                     <td class="costcmp-num"><?= $money($boqTotal) ?></td>
+                    <td class="costcmp-num">—</td>
                     <td class="costcmp-num">—</td>
                     <td class="costcmp-num">—</td>
                     <td class="costcmp-num"><?= $measuredCount === 0 ? '<span class="muted">未测算</span>' : $money($measuredTotal) ?></td>
@@ -364,6 +367,7 @@ foreach ($rows as $row) {
     <p class="costcmp-note costcmp-note--inset">
         · <b>清单合价</b>＝Σ(清单量×甲方综合单价)，不含税；同一材料多条清单项直接加总。<br>
         · <b>测算成本</b>＝BOM 单价（组价结果行 Σ 数量×不含税单价）×<b>测算数量</b>；没录测算量写「未测算量」，不拿清单量顶替。<br>
+        · <b>量差</b>＝清单量−测算量，与总表材料明细表同一算法（正数＝测算量小于清单量）；两边缺一个就写「—」，不按 0 顶替。<br>
         · <b>实际净额</b>＝实际费用记录净额（原记录＋冲销＋调整）；实际单价＝净额÷清单量是推算值，仅供参考。<br>
         · 差额＝清单合价−测算成本，<b>含量差</b>（清单量与测算量不同），只在已测算的材料上给；合计行的「清单−测算」也只汇总这批材料，
         免得把没测算量的清单价算成节余。正数（清单价高于成本）绿字、负数红字，0 与缺值不着色。

@@ -182,6 +182,20 @@
                 label.setAttribute('y', round(rowH / 2 + data.labelDy));
             }
 
+            // 标签做成链接时带一块透明命中区，行高变了要跟着挪，否则点不中的地方会错位
+            var hit = row.querySelector('.cmp-label-hit');
+            if (hit) {
+                hit.setAttribute('y', round(rowH / 2 + data.labelDy - 13));
+            }
+
+            // 链接标签下面的那条线同理，跟着基线一起挪
+            var rule = row.querySelector('.cmp-label-rule');
+            if (rule) {
+                var ruleY = round(rowH / 2 + data.labelDy + 3.5);
+                rule.setAttribute('y1', ruleY);
+                rule.setAttribute('y2', ruleY);
+            }
+
             var groups = Array.prototype.filter.call(row.querySelectorAll('[data-series]'), function (group) {
                 return active.indexOf(group.getAttribute('data-series')) !== -1;
             });

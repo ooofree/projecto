@@ -713,6 +713,10 @@ final class CostComparisonService
                 $row['boq_unit_price'] === null ? '未知' : $this->roundMoney($row['boq_unit_price']),
                 $this->roundMoney($row['boq_amount'] ?? 0.0),
                 $row['est_qty'] === null ? '未录入' : $this->roundQty($row['est_qty']),
+                // 量差＝清单量−测算量，与页面表格同一算法；任一边缺就写「—」，不按 0 顶替
+                ($row['boq_qty'] !== null && $row['est_qty'] !== null)
+                    ? $this->roundQty((float) $row['boq_qty'] - (float) $row['est_qty'])
+                    : '—',
                 $row['measured_unit_cost'] === null ? '未组价' : $this->roundMoney($row['measured_unit_cost']),
                 $row['measured_amount'] === null
                     ? ($row['measured_unit_cost'] === null ? '未组价' : '未测算量')
@@ -727,10 +731,10 @@ final class CostComparisonService
             ];
             $rowNumber = 7 + count($rows) - 1;
             if (($accent = $this->accentFor($row['diff_cost'] ?? null)) !== null) {
-                $accents['K' . $rowNumber] = $accent;
+                $accents['L' . $rowNumber] = $accent;
             }
             if (($accent = $this->accentFor($row['diff_actual'] ?? null)) !== null) {
-                $accents['L' . $rowNumber] = $accent;
+                $accents['M' . $rowNumber] = $accent;
             }
         }
 
@@ -748,6 +752,7 @@ final class CostComparisonService
                 $this->roundMoney($totalBoq),
                 '',
                 '',
+                '',
                 $measuredItems > 0 ? $this->roundMoney($totalMeasured) : '未测算',
                 $actualConnected ? $this->roundMoney($totalActual) : '未接入',
                 $totalDiffCost,
@@ -756,25 +761,25 @@ final class CostComparisonService
             $totalRow = 7 + $dataCount;
             $highlightRows[] = $totalRow;
             if (is_float($totalDiffCost) && ($accent = $this->accentFor($totalDiffCost)) !== null) {
-                $accents['K' . $totalRow] = $accent;
+                $accents['L' . $totalRow] = $accent;
             }
             if (is_float($totalDiffActual) && ($accent = $this->accentFor($totalDiffActual)) !== null) {
-                $accents['L' . $totalRow] = $accent;
+                $accents['M' . $totalRow] = $accent;
             }
         }
 
         return [[
             'name' => $groupName . '三价对比',
-            'headers' => ['材料编码', '材料', '单位', '清单量', '清单单价', '清单合价', '测算量', 'BOM单价', '测算成本', '实际净额', '清单-测算', '清单-实际'],
+            'headers' => ['材料编码', '材料', '单位', '清单量', '清单单价', '清单合价', '测算量', '量差', 'BOM单价', '测算成本', '实际净额', '清单-测算', '清单-实际'],
             'rows' => $rows,
             'options' => [
                 'title' => $groupName . ' · 三价对比 · ' . $projectName,
                 'meta' => [
                     $printedAt,
                     '范围: ' . $groupName . ' · ' . $dataCount . ' 个材料（只含本专业已挂材料的清单项）',
-                    '口径: 清单合价＝清单量×甲方综合单价（不含税）；测算成本＝BOM单价×测算量；实际净额＝实际费用记录净额；差额正绿负红，缺值写未组价/未测算量/未接入',
+                    '口径: 清单合价＝清单量×甲方综合单价（不含税）；测算成本＝BOM单价×测算量；量差＝清单量−测算量；实际净额＝实际费用记录净额；差额正绿负红，缺值写未组价/未测算量/未接入',
                 ],
-                'fixedWidths' => [0 => 16.0, 1 => 32.0, 2 => 8.0, 3 => 12.0, 4 => 12.0, 5 => 14.0, 6 => 10.0, 7 => 12.0, 8 => 14.0, 9 => 14.0, 10 => 14.0, 11 => 14.0],
+                'fixedWidths' => [0 => 16.0, 1 => 32.0, 2 => 8.0, 3 => 12.0, 4 => 12.0, 5 => 14.0, 6 => 10.0, 7 => 10.0, 8 => 12.0, 9 => 14.0, 10 => 14.0, 11 => 14.0, 12 => 14.0],
                 'highlightRows' => $highlightRows,
                 'accentCells' => $accents,
             ],
@@ -810,6 +815,10 @@ final class CostComparisonService
                 $row['boq_unit_price'] === null ? '未知' : $this->roundMoney($row['boq_unit_price']),
                 $this->roundMoney($row['boq_amount'] ?? 0.0),
                 $row['est_qty'] === null ? '未录入' : $this->roundQty($row['est_qty']),
+                // 量差＝清单量−测算量，与页面材料明细表同一算法；任一边缺就写「—」
+                ($row['boq_qty'] !== null && $row['est_qty'] !== null)
+                    ? $this->roundQty((float) $row['boq_qty'] - (float) $row['est_qty'])
+                    : '—',
                 $row['measured_unit_cost'] === null ? '未组价' : $this->roundMoney($row['measured_unit_cost']),
                 $row['measured_amount'] === null ? ($row['measured_unit_cost'] === null ? '未组价' : '未测算量') : $this->roundMoney($row['measured_amount']),
                 $row['actual_amount'] === null
@@ -823,25 +832,25 @@ final class CostComparisonService
             ];
             $rowNumber = 7 + count($rows) - 1;
             if (($accent = $this->accentFor($row['diff_cost'] ?? null)) !== null) {
-                $accents['M' . $rowNumber] = $accent;
+                $accents['N' . $rowNumber] = $accent;
             }
             if (($accent = $this->accentFor($row['diff_actual'] ?? null)) !== null) {
-                $accents['N' . $rowNumber] = $accent;
+                $accents['O' . $rowNumber] = $accent;
             }
         }
 
         return [
             'name' => '三价对比(按材料)',
-            'headers' => ['专业', '材料编码', '材料', '单位', '清单项', '清单量', '清单单价', '清单合价', '测算量', 'BOM单价', '测算成本', '实际净额', '清单-测算', '清单-实际', '状态'],
+            'headers' => ['专业', '材料编码', '材料', '单位', '清单项', '清单量', '清单单价', '清单合价', '测算量', '量差', 'BOM单价', '测算成本', '实际净额', '清单-测算', '清单-实际', '状态'],
             'rows' => $rows,
             'options' => [
                 'title' => '三价对比 · ' . $projectName,
                 'meta' => [
                     $printedAt,
                     '范围: 全部专业 · 三价对比含全部专业的材料',
-                    '口径: 清单合价＝清单量×甲方综合单价（不含税）；测算成本＝BOM单价（组价成本单价）×测算量；实际净额＝实际费用记录净额；清单-测算含「清单量 vs 测算量」的量差，差额正绿负红',
+                    '口径: 清单合价＝清单量×甲方综合单价（不含税）；测算成本＝BOM单价（组价成本单价）×测算量；量差＝清单量−测算量；实际净额＝实际费用记录净额；清单-测算含「清单量 vs 测算量」的量差，差额正绿负红',
                 ],
-                'fixedWidths' => [0 => 18.0, 1 => 16.0, 2 => 30.0, 3 => 8.0, 4 => 8.0, 5 => 12.0, 6 => 12.0, 7 => 14.0, 8 => 10.0, 9 => 12.0, 10 => 14.0, 11 => 14.0, 12 => 14.0, 13 => 14.0, 14 => 12.0],
+                'fixedWidths' => [0 => 18.0, 1 => 16.0, 2 => 30.0, 3 => 8.0, 4 => 8.0, 5 => 12.0, 6 => 12.0, 7 => 14.0, 8 => 10.0, 9 => 10.0, 10 => 12.0, 11 => 14.0, 12 => 14.0, 13 => 14.0, 14 => 14.0, 15 => 12.0],
                 'accentCells' => $accents,
             ],
         ];

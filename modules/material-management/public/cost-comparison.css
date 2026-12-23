@@ -156,6 +156,46 @@
     font-weight: 600;
 }
 
+/* 左侧标签当入口用（专业名 → 该专业三价页）：点得中、看得出能点。
+   命中区是一块透明矩形，不让用户只能戳中几个字。 */
+.costcmp-chart .cmp-label-link {
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.costcmp-chart .cmp-label-link .cmp-label-hit {
+    fill: transparent;
+    pointer-events: all;
+}
+
+.costcmp-chart .cmp-label-link .cmp-label {
+    fill: var(--text-primary);
+}
+
+/* 下划线是真线（.cmp-label-rule）：SVG <text> 在 Chrome 里不渲染 text-decoration。
+   线用品牌色而不是灰，11px 的灰线在报表里基本看不见，「可点」就白标了。 */
+.costcmp-chart .cmp-label-link .cmp-label-rule {
+    stroke: var(--brand);
+    stroke-width: 1;
+    opacity: .55;
+}
+
+.costcmp-chart .cmp-label-link:hover .cmp-label,
+.costcmp-chart .cmp-label-link:focus-visible .cmp-label {
+    fill: var(--brand);
+}
+
+.costcmp-chart .cmp-label-link:hover .cmp-label-rule,
+.costcmp-chart .cmp-label-link:focus-visible .cmp-label-rule {
+    stroke: var(--brand);
+    opacity: 1;
+}
+
+.costcmp-chart .cmp-label-link:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+}
+
 .costcmp-chart .cmp-track {
     fill: var(--surface-2, #f0f2f5);
 }
@@ -526,31 +566,38 @@ body.theme-dark .costcmp-three .cmp-bar-actual {
     overflow-x: auto;
 }
 
+/* 单专业三价明细表 13 列：列宽改成百分比跟随面板（做法同下面的 .costcmp-table--materials）。
+   之前写死 1150px，面板只有 ~1040px，最右的「清单−实际」一直在横向滚动条外；
+   加「量差」列后更挤，所以一起改成百分比。窄到 1030px 以下才整体横向滚动，
+   不会出现「表格比面板宽、最后一列看不见」。 */
 .costcmp-table--wide {
-    width: 1150px;
-    min-width: 1150px;
+    width: 100%;
+    min-width: 900px;
     font-size: .74rem;
     table-layout: fixed;
 }
 
 .costcmp-table--wide th,
 .costcmp-table--wide td {
+    /* 百分比列宽要连 padding 一起算，否则每列各多算 18px、整表比面板宽 */
+    box-sizing: border-box;
     padding: 7px 9px;
     overflow-wrap: break-word;
 }
 
-.costcmp-table--wide th:nth-child(1) { width: 80px; }
-.costcmp-table--wide th:nth-child(2) { width: 200px; }
-.costcmp-table--wide th:nth-child(3) { width: 44px; }
-.costcmp-table--wide th:nth-child(4) { width: 64px; }
-.costcmp-table--wide th:nth-child(5) { width: 74px; }
-.costcmp-table--wide th:nth-child(6) { width: 90px; }
-.costcmp-table--wide th:nth-child(7) { width: 64px; }
-.costcmp-table--wide th:nth-child(8) { width: 74px; }
-.costcmp-table--wide th:nth-child(9) { width: 90px; }
-.costcmp-table--wide th:nth-child(10) { width: 86px; }
-.costcmp-table--wide th:nth-child(11) { width: 88px; }
-.costcmp-table--wide th:nth-child(12) { width: 88px; }
+.costcmp-table--wide th:nth-child(1) { width: 7.0%; }
+.costcmp-table--wide th:nth-child(2) { width: 20.0%; }
+.costcmp-table--wide th:nth-child(3) { width: 3.8%; }
+.costcmp-table--wide th:nth-child(4) { width: 6.2%; }
+.costcmp-table--wide th:nth-child(5) { width: 6.2%; }
+.costcmp-table--wide th:nth-child(6) { width: 8.6%; }
+.costcmp-table--wide th:nth-child(7) { width: 6.2%; }
+.costcmp-table--wide th:nth-child(8) { width: 6.0%; }
+.costcmp-table--wide th:nth-child(9) { width: 6.2%; }
+.costcmp-table--wide th:nth-child(10) { width: 8.6%; }
+.costcmp-table--wide th:nth-child(11) { width: 7.2%; }
+.costcmp-table--wide th:nth-child(12) { width: 7.2%; }
+.costcmp-table--wide th:nth-child(13) { width: 6.8%; }
 
 .costcmp-table--wide td:nth-child(2) {
     line-height: 1.35;
@@ -612,8 +659,7 @@ body.theme-dark .costcmp-three .cmp-bar-actual {
 }
 
 /* 窗口窄一点时整表缩字号，并把宽绰的列让一点给文字列 */
-@media (max-width: 1180px) {
-    .costcmp-table--materials {
+@media (max-width: 1180px) {    .costcmp-table--materials {
         font-size: .68rem;
     }
 
@@ -625,6 +671,19 @@ body.theme-dark .costcmp-three .cmp-bar-actual {
     .costcmp-table--materials th:nth-child(2) { width: 8.4%; }  /* 分类 */
     .costcmp-table--materials th:nth-child(3) { width: 9.2%; }  /* 材料编码 */
     .costcmp-table--materials th:nth-child(4) { width: 12.1%; } /* 材料 */
+}
+
+/* 单专业三价表 13 列，列更密：1320 以下的笔记本面板只有 ~940px，
+   提前一档缩字号和 padding，数字才能单行放下、表格才不用横向滚动 */
+@media (max-width: 1320px) {
+    .costcmp-table--wide {
+        font-size: .7rem;
+    }
+
+    .costcmp-table--wide th,
+    .costcmp-table--wide td {
+        padding: 6px 6px;
+    }
 }
 
 /* 单专业页明细表底部的合计行 */

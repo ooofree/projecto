@@ -61,6 +61,17 @@ if ($crossRow !== null
         || (float) ($crossRow['actual'] ?? 0) > 0)) {
     $tableBuckets[] = $crossRow;
 }
+
+// 每节柱状图左侧的专业名都是入口：点一下进该专业的三价对比页。
+// 跨专业桶（__cross）没有独立页面，不给链接，避免点了 404。
+$disciplineHref = static function (array $row): ?string {
+    $code = (string) ($row['code'] ?? '');
+    if ($code === '' || $code === '__cross') {
+        return null;
+    }
+
+    return '?page=cost-comparison-discipline&discipline=' . rawurlencode($code);
+};
 ?>
 <section class="page-heading">
     <div>
@@ -149,7 +160,7 @@ if ($crossRow !== null
     <div class="panel-heading">
         <div>
             <h2>一、清单与测算成本</h2>
-            <span class="muted">按专业一行两根柱，清单合价与测算成本共用一根金额轴；测算成本＝BOM 单价×测算量，差额只覆盖已测算部分</span>
+            <span class="muted">按专业一行两柱，同一金额轴；点专业名进该专业三价页</span>
         </div>
     </div>
     <?php if ($disciplineRows === []): ?>
@@ -169,6 +180,7 @@ if ($crossRow !== null
             }
             $disciplineChartRows[] = [
                 'label' => (string) $row['name'],
+                'href' => $disciplineHref($row),
                 'values' => [
                     'income' => (float) $row['income'],
                     'measured' => $measuredCell,
@@ -182,8 +194,6 @@ if ($crossRow !== null
         $barsRows = $disciplineChartRows;
         $barsAria = '各专业清单合价与测算成本横向对比柱状图';
         $barsHint = '虚线是缺值占位（未组价 / 未测算量），不按 0 计 · 点图例可暂时划掉该系列';
-        $barsNote = '两根柱都是金额（不含税）：清单合价是全量清单，测算成本只覆盖已组价且录了测算量的那几项，'
-            . '所以测算柱短不等于成本低，覆盖率看下方明细表；差额（已测算清单合价 − 测算成本）只比已测算部分，含量差。';
         ?>
         <div class="costcmp-chart" data-cmp-chart>
             <?php require __DIR__ . '/_costcmp-bars.php'; ?>
@@ -345,7 +355,7 @@ if ($crossRow !== null
     <div class="panel-heading">
         <div>
             <h2>二、测算成本与实际成本</h2>
-            <span class="muted">按专业一行两根柱，只列有测算成本或实际成本的专业（没有数据的专业在第一节里已经是空口子，不在这里重复占行）；测算成本＝BOM 单价×测算量，实际成本＝该专业材料的费用净额，跨专业 / 未挂清单单列不摊到专业</span>
+            <span class="muted">只列有测算成本或实际成本的专业；点专业名进该专业三价页</span>
         </div>
     </div>
     <?php
@@ -379,6 +389,7 @@ if ($crossRow !== null
             }
             $actualChartRows[] = [
                 'label' => (string) $row['name'],
+                'href' => $disciplineHref($row),
                 'values' => [
                     'measured' => $rowMeasured ? (float) $row['measured'] : '未测算量',
                     'actual' => $rowHasActual ? (float) $row['actual'] : '未归集',
@@ -392,9 +403,6 @@ if ($crossRow !== null
         $barsRows = $actualChartRows;
         $barsAria = '各专业测算成本与实际成本横向对比柱状图';
         $barsHint = '未归集 / 未测算量画虚线占位，不按 0 计 · 点图例可暂时划掉该系列';
-        $barsNote = $actualConnected
-            ? '两根柱都是金额：测算成本按 BOM 单价×测算量落到专业，实际成本取该专业材料的费用净额；跨专业 / 未挂清单不摊进专业，单独一行。材料级的清单量、测算量、量差、BOM 单价见下方明细表。'
-            : '本项目还没有实际费用记录，实际成本全部是「未归集」虚线占位；等实际费用登记后，这里自动变成真实柱子（不按 0 计）。';
         ?>
         <?php if ($actualChartRows === []): ?>
             <p class="empty-state">还没有专业级测算成本或实际成本：材料完成组价并录入测算量，或登记实际费用后，这里按专业出柱。</p>
@@ -474,7 +482,7 @@ if ($crossRow !== null
     <div class="panel-heading">
         <div>
             <h2>三、清单与实际成本对比（横向柱状图）</h2>
-            <span class="muted">一个专业一行，清单收入与实际成本共用一根比例尺；顶部刻度是金额轴（万元，不足一万显示元），条尾标金额</span>
+            <span class="muted">一个专业一行，收入与实际同轴</span>
         </div>
     </div>
     <div class="costcmp-chart" data-cmp-chart>

@@ -251,6 +251,13 @@ costComparisonCheck(str_contains($html, 'data-cmp-panel'), '主页面图表所�
 costComparisonCheck(str_contains($html, 'data-cmp-legend') && str_contains($html, 'data-series="income"') && str_contains($html, 'data-series="actual"'), '主页面图例应是带 data-series 的按钮');
 costComparisonCheck(str_contains($html, '<g data-series="income" transform='), '主页面清单收入柱应包在 data-series 分组里并按槽位平移');
 costComparisonCheck(str_contains($html, 'class="cmp-row" transform='), '主页面每行应包成可重排的 cmp-row 分组');
+// 图左侧专业名当入口（2026-12-24）：点了进该专业的三价页；标签带一块透明命中区，整条标签带可点。
+costComparisonCheck(
+    str_contains($html, '<a class="cmp-label-link" href="?page=cost-comparison-discipline&amp;discipline=decor">'),
+    '柱状图左侧专业名应链到该专业三价页'
+);
+costComparisonCheck(str_contains($html, 'class="cmp-label-hit"'), '标签链接应带透明命中区');
+costComparisonCheck(substr_count($html, 'cmp-label-link') >= 2, '第一节每行专业名都应是链接');
 costComparisonCheck(str_contains($html, 'data-cmp-layout='), '主页面图表应输出重排用的几何参数');
 costComparisonCheck(str_contains($html, 'data-v="') && str_contains($html, 'data-tick="1"'), '主页面收入柱应带原始金额、刻度带比例，供前台按可见系列重定比例尺');
 costComparisonCheck(str_contains($html, 'data-cmp-chart'), '主页面图表根应挂 data-cmp-chart');
@@ -308,6 +315,7 @@ costComparisonCheck(str_contains($decorHtml, '<g data-series="boq" transform='),
 costComparisonCheck(str_contains($decorHtml, 'class="cmp-row" transform='), '专业页每行应包成可重排的 cmp-row 分组');
 costComparisonCheck(str_contains($decorHtml, 'data-cmp-layout='), '专业页图表应输出重排用的几何参数');
 costComparisonCheck(str_contains($decorHtml, 'data-v="') && str_contains($decorHtml, 'data-tick="0.25"'), '专业页柱应带原始金额、刻度带比例，供前台按可见系列重定比例尺');
+costComparisonCheck(str_contains($decorHtml, 'title="清单量 − 测算量">量差</th>'), '专业页明细表应在测算量后带量差列（与总表材料明细表同列）');
 $elecHtml = $renderDiscipline($elecPage, ['project_id' => 1, 'project_name' => '测试项目']);
 costComparisonCheck(str_contains($elecHtml, '灯具'), '电气页应含灯具');
 costComparisonCheck(str_contains($elecHtml, '未测算量'), '电气页 m3 没录测算量，图上应标未测算量');
@@ -321,8 +329,8 @@ costComparisonCheck($sheets[1]['name'] === '测算与实际成本', '第二张�
 costComparisonCheck($sheets[2]['name'] === '清单与实际成本', '第三张表应是清单与实际成本');
 costComparisonCheck($sheets[3]['name'] === '三价对比(按材料)', '第四张表应是三价对比(按材料)');
 costComparisonCheck($sheets[3]['headers'][6] === '清单单价' && $sheets[3]['headers'][7] === '清单合价', '三价表应含清单单价与清单合价');
-costComparisonCheck($sheets[3]['headers'][8] === '测算量' && $sheets[3]['headers'][10] === '测算成本', '三价表测算侧应是测算量×BOM单价');
-costComparisonCheck($sheets[3]['headers'][13] === '清单-实际', '三价表最后两条差额应为清单-测算、清单-实际');
+costComparisonCheck($sheets[3]['headers'][8] === '测算量' && $sheets[3]['headers'][9] === '量差' && $sheets[3]['headers'][11] === '测算成本', '三价表测算侧应是测算量、量差、BOM单价×测算量');
+costComparisonCheck($sheets[3]['headers'][13] === '清单-测算' && $sheets[3]['headers'][14] === '清单-实际', '三价表最后两条差额应为清单-测算、清单-实际');
 costComparisonCheck(count($sheets[3]['rows']) === count($three['rows']), '三价表行数应与三价明细一致');
 costComparisonCheck($sheets[0]['headers'][6] === '差额(清单-测算)', '清单与测算表应有差额列');
 costComparisonCheck($sheets[0]['headers'][5] === '测算成本(BOM×测算量)', '清单与测算表测算列应标明 BOM×测算量');
@@ -359,12 +367,16 @@ costComparisonCheck(in_array('跨专业', $materialDisciplineNames, true), '被�
 $disciplineSheets = $service->disciplineExportSheets(1, '测试项目', 'decor');
 costComparisonCheck(count($disciplineSheets) === 1, '单专业导出应只有一张工作表');
 costComparisonCheck($disciplineSheets[0]['name'] === '装饰三价对比', '单专业表名应带专业名');
-costComparisonCheck($disciplineSheets[0]['headers'][1] === '材料' && $disciplineSheets[0]['headers'][10] === '清单-测算', '单专业表列头应与页面明细表一致');
+costComparisonCheck($disciplineSheets[0]['headers'][1] === '材料' && $disciplineSheets[0]['headers'][7] === '量差' && $disciplineSheets[0]['headers'][11] === '清单-测算', '单专业表列头应与页面明细表一致（测算量后就该是量差）');
 $disciplineCodes = array_column($disciplineSheets[0]['rows'], 0);
 costComparisonCheck(in_array('M-001', $disciplineCodes, true), '单专业表应含本专业材料');
 costComparisonCheck(!in_array('M-003', $disciplineCodes, true), '单专业表不应混入别的专业材料');
+$disciplineByCode = array_column($disciplineSheets[0]['rows'], null, 0);
+costComparisonNear(10.0, (float) $disciplineByCode['M-001'][7], '单专业表量差＝清单量100−测算量90');
+costComparisonCheck($disciplineByCode['M-002'][7] === '—', '单专业表没录测算量的材料量差写「—」，不按 0 顶');
 $disciplineTotal = $disciplineSheets[0]['rows'][count($disciplineSheets[0]['rows']) - 1];
 costComparisonCheck($disciplineTotal[0] === '合计', '单专业表最后一行应是合计');
+costComparisonCheck(count($disciplineTotal) === count($disciplineSheets[0]['headers']), '单专业表合计行列数应与列头一致');
 costComparisonCheck(($disciplineSheets[0]['options']['highlightRows'] ?? []) === [7 + count($disciplineCodes) - 1], '单专业表应高亮合计行');
 
 // 差额着色：导出侧只给差额列加绿/红字，合计行沿用底色但字色跟着方向走。

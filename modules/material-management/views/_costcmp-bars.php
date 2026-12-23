@@ -137,10 +137,34 @@ $barsLayout = [
                 <?php
                 $barsRowTop = $barsTopAxis + $barsIndex * $barsRowH;
                 $barsLabelText = $barsTrim((string) $barsRow['label']);
+                // 行里给了 href 就把左侧标签做成链接（专业名 → 该专业三价页）；没给就是纯文字。
+                $barsHref = isset($barsRow['href']) && is_string($barsRow['href']) && $barsRow['href'] !== ''
+                    ? $barsRow['href']
+                    : null;
+                $barsLabelY = $barsRowH / 2 + 4;
                 ?>
                 <g class="cmp-row" transform="translate(0 <?= $barsFmt($barsRowTop) ?>)">
-                    <text class="cmp-label" x="<?= $barsFmt($barsLabelW - 10) ?>" y="<?= $barsFmt($barsRowH / 2 + 4) ?>"
-                          text-anchor="end"><?= $escape($barsLabelText) ?></text>
+                    <?php if ($barsHref !== null): ?>
+                        <a class="cmp-label-link" href="<?= $escape($barsHref) ?>">
+                            <title><?= $escape($barsRow['label'] . ' · 打开该专业三价对比') ?></title>
+                            <?php
+                            // 透明命中块只盖住文字本身（左右各放 6），不把整条标签列都变成可点区
+                            $barsTextW = $barsMeasure($barsLabelText);
+                            $barsHitW = $barsTextW + 12.0;
+                            // 下划线用真线画：SVG <text> 在 Chrome 里不认 text-decoration，靠它标「可点」等于没标
+                            ?>
+                            <rect class="cmp-label-hit" x="<?= $barsFmt($barsLabelW - 16 - $barsHitW) ?>"
+                                  y="<?= $barsFmt($barsLabelY - 13) ?>" width="<?= $barsFmt($barsHitW) ?>" height="26" />
+                            <text class="cmp-label" x="<?= $barsFmt($barsLabelW - 10) ?>" y="<?= $barsFmt($barsLabelY) ?>"
+                                  text-anchor="end"><?= $escape($barsLabelText) ?></text>
+                            <line class="cmp-label-rule" x1="<?= $barsFmt($barsLabelW - 10 - $barsTextW) ?>"
+                                  y1="<?= $barsFmt($barsLabelY + 3.5) ?>" x2="<?= $barsFmt($barsLabelW - 10) ?>"
+                                  y2="<?= $barsFmt($barsLabelY + 3.5) ?>" />
+                        </a>
+                    <?php else: ?>
+                        <text class="cmp-label" x="<?= $barsFmt($barsLabelW - 10) ?>" y="<?= $barsFmt($barsLabelY) ?>"
+                              text-anchor="end"><?= $escape($barsLabelText) ?></text>
+                    <?php endif; ?>
                     <?php foreach (array_values($barsSeries) as $barsSlot => $barsSeriesDef): ?>
                         <?php
                         $barsValue = $barsRow['values'][$barsSeriesDef['key']] ?? null;
