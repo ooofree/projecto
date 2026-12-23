@@ -112,6 +112,10 @@
     --status-neutral-bg: #f0f2f5;
     --status-neutral-text: #5f6774;
 
+    /* diff semantics — 差值着色：正数为绿、负数为红，0 与缺值不着色（全局 .is-pos / .is-neg） */
+    --diff-pos-text: #0b7a3b;
+    --diff-neg-text: #c00000;
+
     /* table summary band (demand / estimate subtotal rows), theme-aware */
     --summary-row-bg: #f4f1e8;
     --summary-row-border: #e3dccd;
@@ -209,6 +213,12 @@ h4 { margin: 0 0 10px; font-size: .92rem; }
 .project-switch.is-empty .project-switch-name { color: var(--text-tertiary); font-weight: 500; }
 .account { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .account form { display: flex; align-items: center; margin: 0; }
+/* Top-bar theme switch: a plain icon button, same hit area as the sidebar
+   toggle, so the 深浅色切换 stays available on every signed-in page. */
+.topbar-theme-form { flex: 0 0 auto; }
+.topbar-theme { display: grid; width: 30px; height: 30px; flex: 0 0 auto; place-items: center; padding: 0; color: var(--text-tertiary); background: transparent; border: 0; border-radius: 7px; font-size: .95rem; line-height: 1; cursor: pointer; }
+.topbar-theme:hover { background: var(--surface-2); color: var(--text); }
+.topbar-theme:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .account-avatar { display: grid; width: 29px; height: 29px; flex: 0 0 auto; place-items: center; color: var(--accent-text); background: var(--brand-soft); border-radius: 50%; font-size: .75rem; font-weight: 700; }
 .account-name { max-width: 140px; overflow: hidden; color: var(--text-secondary); font-size: .84rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .container { width: min(var(--content-max), 100%); margin: 0 auto; padding: 26px clamp(22px, 3vw, 48px) 60px; }
@@ -219,6 +229,9 @@ body.is-anonymous .container { width: min(580px, calc(100% - 32px)); padding-top
 .page-heading .muted, .panel-heading .muted { margin: 4px 0 0; font-size: .8125rem; line-height: 1.5; }
 .eyebrow { margin-bottom: 5px; color: var(--text-tertiary); font-size: .625rem; font-weight: 750; letter-spacing: .09em; }
 .muted { color: var(--text-muted); }
+/* 差值着色：任何页面的「差额 / 差值 / 偏差」都用这两个类，正数绿、负数红，0 与缺值不加类 */
+.is-pos { color: var(--diff-pos-text); }
+.is-neg { color: var(--diff-neg-text); }
 /* == SECTION 2b: APP SHELL — V2.1 top bar + project sidebar ================ */
 .app-shell { display: flex; align-items: stretch; min-height: calc(100vh - var(--topbar-h)); }
 .app-sidebar {
@@ -568,6 +581,8 @@ body.theme-dark {
     --text-secondary: #c3c8d4;
     --text-tertiary: #9aa1b2;
     --text-placeholder: #8b92a3;
+    --diff-pos-text: #4ade80;
+    --diff-neg-text: #f87171;
     --brand: #5b6fd8;
     --brand-hover: #6d80e8;
     --brand-soft: #232a41;

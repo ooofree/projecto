@@ -160,7 +160,11 @@ final class PlatformAdministrationService
     private function saveSettings(array $input): void
     {
         $platformName = $this->requiredString($input, 'platform_name');
-        $theme = $this->requiredString($input, 'theme');
+        // Page theme is a personal preference (Users.theme) since 2026-12-24 and
+        // the settings form no longer submits it. The platform value survives as
+        // the default for anonymous pages and accounts without a preference, so
+        // it is still accepted — and validated — when a caller does send it.
+        $theme = array_key_exists('theme', $input) ? trim($this->requiredString($input, 'theme')) : null;
         $countryCode = strtoupper($this->requiredString($input, 'default_country_code'));
         $currencyCode = strtoupper($this->requiredString($input, 'default_currency_code'));
         $timezone = $this->requiredString($input, 'timezone');
@@ -170,7 +174,7 @@ final class PlatformAdministrationService
         if (preg_match('/[\x00-\x1F\x7F]/', $platformName) === 1) {
             throw new HttpException('平台名称不能包含控制字符。', 422);
         }
-        if (!in_array($theme, ['light', 'dark'], true)) {
+        if ($theme !== null && !in_array($theme, ['light', 'dark'], true)) {
             throw new HttpException('主题选项无效。', 422);
         }
         if (!preg_match('/^[A-Z]{2}$/', $countryCode)) {
@@ -192,7 +196,9 @@ final class PlatformAdministrationService
         ): void {
             $this->lockAdminGuard();
             $this->writeSetting('platform_name', $platformName);
-            $this->writeSetting('theme', $theme);
+            if ($theme !== null) {
+                $this->writeSetting('theme', $theme);
+            }
             $this->writeSetting('default_country_code', $countryCode);
             $this->writeSetting('default_currency_code', $currencyCode);
             $this->writeSetting('timezone', $timezone);

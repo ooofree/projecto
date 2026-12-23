@@ -13,9 +13,43 @@ final class ProfileService
 {
     private const MINIMUM_PASSWORD_LENGTH = 12;
     private const MAX_DISPLAY_NAME_LENGTH = 100;
+    /** Page themes a user may pick; an empty value follows the platform default. */
+    public const THEMES = ['light', 'dark'];
 
     public function __construct(private readonly PDO $db)
     {
+    }
+
+    /**
+     * Saves the signed-in user's own page theme.
+     *
+     * The preference lives on the account (not in System_Settings), so two
+     * people on the same installation can keep different themes. An empty
+     * value clears the preference and falls back to the platform default
+     * (the same value the anonymous login page uses).
+     */
+    public function saveTheme(int $userId, string $theme): void
+    {
+        if ($userId < 1) {
+            throw new HttpException('登录状态无效，请重新登录。', 401);
+        }
+        $theme = trim($theme);
+        if ($theme !== '' && !in_array($theme, self::THEMES, true)) {
+            throw new HttpException('主题选项无效。', 422);
+        }
+
+        $statement = $this->db->prepare(
+            'UPDATE Users SET theme = :theme WHERE user_id = :user_id'
+        );
+        $statement->execute([
+            'theme' => $theme === '' ? null : $theme,
+            'user_id' => $userId,
+        ]);
+        Support::audit(
+            $this->db,
+            'profile.theme.update',
+            'Changed own page theme to ' . ($theme === '' ? 'platform default' : $theme) . '.'
+        );
     }
 
     public function saveTimezone(int $userId, string $timezone): void

@@ -53,6 +53,22 @@ $moduleAssetVersion = static function (array $asset): string {
 $sidebarItems = is_array($sidebarItems ?? null) ? $sidebarItems : [];
 $layoutProject = is_array($currentProject ?? null) ? $currentProject : null;
 $layoutPage = (string) ($_GET['page'] ?? 'projects');
+// Page theme is a per-user preference (Application::resolveTheme); the value
+// arrives here already resolved, and only light/dark can reach the body class.
+$layoutTheme = in_array(($theme ?? ''), ['light', 'dark'], true) ? (string) $theme : 'light';
+$layoutNextTheme = $layoutTheme === 'dark' ? 'light' : 'dark';
+$layoutThemeAction = $layoutNextTheme === 'dark' ? '切换为深色主题' : '切换为浅色主题';
+// The top-bar switch returns the viewer to the page it was pressed on; only an
+// in-app "?page=…" query is echoed back (see Application::themeReturnTarget).
+$layoutThemeReturn = '?page=' . (preg_match('/^[a-z0-9-]{1,40}$/', $layoutPage) === 1 ? $layoutPage : 'projects');
+if (
+    $layoutPage === 'admin'
+    && isset($_GET['section'])
+    && is_string($_GET['section'])
+    && preg_match('/^[a-z0-9-]{1,20}$/', $_GET['section']) === 1
+) {
+    $layoutThemeReturn .= '&section=' . $_GET['section'];
+}
 // Project-level groups render whenever a valid current project exists in the
 // session — including the home page, whose cards enter that project. Without
 // a current project (or on anonymous pages) only the platform bucket shows.
@@ -138,7 +154,7 @@ $avatarMark = mb_strtoupper(mb_substr($accountName !== '' ? $accountName : $plat
         <link rel="stylesheet" href="<?= $escape($moduleAssetVersion($pageStyle)) ?>">
     <?php endforeach; ?>
 </head>
-<body class="theme-<?= $escape($theme) ?><?= $username === '' ? ' is-anonymous' : '' ?>">
+<body class="theme-<?= $escape($layoutTheme) ?><?= $username === '' ? ' is-anonymous' : '' ?>">
 <header class="topbar">
     <?php if ($username !== ''): ?>
         <button class="topbar-menu" type="button" data-sidebar-toggle aria-controls="app-sidebar" aria-expanded="false" aria-label="展开或收起导航">☰</button>
@@ -195,6 +211,13 @@ $avatarMark = mb_strtoupper(mb_substr($accountName !== '' ? $accountName : $plat
             </a>
         <?php endif; ?>
         <div class="account">
+            <form method="post" action="" class="topbar-theme-form">
+                <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+                <input type="hidden" name="action" value="profile.theme">
+                <input type="hidden" name="theme" value="<?= $escape($layoutNextTheme) ?>">
+                <input type="hidden" name="return" value="<?= $escape($layoutThemeReturn) ?>">
+                <button class="topbar-theme" type="submit" title="<?= $escape($layoutThemeAction) ?>" aria-label="<?= $escape($layoutThemeAction) ?>"><span aria-hidden="true"><?= $layoutTheme === 'dark' ? '☀' : '☾' ?></span></button>
+            </form>
             <span class="account-avatar" aria-hidden="true"><?= $escape($avatarMark) ?></span>
             <span class="account-name"><?= $escape($accountName) ?></span>
             <form method="post" action="">

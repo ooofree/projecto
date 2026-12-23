@@ -36,18 +36,11 @@ $isSection = static fn (string $key): bool => $activeSection === $key;
                     <input type="hidden" name="action" value="admin.settings.save">
                     <fieldset class="settings-group">
                         <legend>平台外观</legend>
-                        <p class="muted settings-group-note">平台名称与主题，影响顶栏、登录页和浏览器标题。</p>
+                        <p class="muted settings-group-note">平台名称影响顶栏、登录页和浏览器标题。页面主题已改为个人设置：每位用户在「个人设置」或顶栏的深浅色图标中自行切换，这里不再统一设定。</p>
                         <div class="form-grid settings-group-grid">
                             <label>
                                 平台名称
                                 <input name="platform_name" value="<?= $escape($settings['platform_name']) ?>" maxlength="80" required>
-                            </label>
-                            <label>
-                                系统主题
-                                <select name="theme">
-                                    <option value="light" <?= $settings['theme'] === 'light' ? 'selected' : '' ?>>浅色</option>
-                                    <option value="dark" <?= $settings['theme'] === 'dark' ? 'selected' : '' ?>>深色</option>
-                                </select>
                             </label>
                         </div>
                     </fieldset>

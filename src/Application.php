@@ -88,6 +88,11 @@ final class Application
             return;
         }
 
+        if ($action === 'profile.theme') {
+            $this->saveThemePreference();
+            return;
+        }
+
         if (str_starts_with($action, 'admin.')) {
             $this->respond($this->platformAdministration->dispatch($action, $_POST));
         }
@@ -344,7 +349,7 @@ final class Application
         $canManagePlatform = isset($_SESSION['user_id'])
             && Support::hasPermission($this->db, 'manage_platform');
         $appearance = $this->platformAdministration->appearance();
-        $theme = $appearance['theme'];
+        $theme = $this->resolveTheme((int) ($_SESSION['user_id'] ?? 0), $appearance['theme']);
         $platformName = $appearance['platform_name'];
         $brandMark = self::brandMark($platformName);
         // V2.1 sidebar: aggregate plugin-declared entries once per render. The
@@ -510,12 +515,60 @@ final class Application
         $this->redirect('?page=profile');
     }
 
+    /**
+     * The page theme to render: the signed-in user's own choice, falling back
+     * to the platform default (also used by the anonymous login page) when the
+     * account has no preference. Only light/dark are ever returned.
+     */
+    private function resolveTheme(int $userId, string $platformDefault): string
+    {
+        if ($userId < 1) {
+            return $platformDefault;
+        }
+        $statement = $this->db->prepare('SELECT theme FROM Users WHERE user_id = :user_id');
+        $statement->execute(['user_id' => $userId]);
+        $stored = $statement->fetchColumn();
+
+        return is_string($stored) && in_array($stored, ProfileService::THEMES, true)
+            ? $stored
+            : $platformDefault;
+    }
+
+    /**
+     * Saves the theme picked from the personal settings page or the top-bar
+     * toggle, then returns to the page the switch was made on.
+     */
+    private function saveThemePreference(): void
+    {
+        $theme = $_POST['theme'] ?? '';
+        $return = $_POST['return'] ?? '';
+        if (!is_string($theme) || !is_string($return)) {
+            throw new HttpException('主题字段格式无效。', 422);
+        }
+        (new ProfileService($this->db))->saveTheme((int) ($_SESSION['user_id'] ?? 0), $theme);
+        Support::flash('页面主题已保存。');
+        $this->redirect($this->themeReturnTarget($return));
+    }
+
+    /**
+     * Only an in-app "?page=…" query is echoed back after a theme change, so a
+     * forged return value can never turn the redirect into an open redirect.
+     */
+    private function themeReturnTarget(string $return): string
+    {
+        if (preg_match('/^\?page=[a-z0-9-]{1,40}(?:&section=[a-z0-9-]{1,20})?$/', $return) === 1) {
+            return $return;
+        }
+
+        return '?page=projects';
+    }
+
     private function profileData(): array
     {
         $userId = (int) ($_SESSION['user_id'] ?? 0);
-        $statement = $this->db->prepare('SELECT username, display_name, timezone FROM Users WHERE user_id = :user_id');
+        $statement = $this->db->prepare('SELECT username, display_name, timezone, theme FROM Users WHERE user_id = :user_id');
         $statement->execute(['user_id' => $userId]);
-        $user = $statement->fetch() ?: ['username' => '', 'display_name' => null, 'timezone' => null];
+        $user = $statement->fetch() ?: ['username' => '', 'display_name' => null, 'timezone' => null, 'theme' => null];
 
         $defaultTimezone = 'Asia/Shanghai';
         $setting = $this->db->prepare("SELECT setting_value FROM System_Settings WHERE setting_key = 'timezone'");
@@ -535,6 +588,10 @@ final class Application
             'effectiveTimezone' => Support::displayTimezone()->getName(),
             'timezones' => Support::timezoneOptions(),
             'currentLocalTime' => Support::nowLocal('Y-m-d H:i:s'),
+            // Page theme is a personal preference; an empty value follows the
+            // platform default that the anonymous pages also use.
+            'userTheme' => (string) ($user['theme'] ?? ''),
+            'defaultTheme' => $this->platformAdministration->appearance()['theme'],
         ];
     }
 
