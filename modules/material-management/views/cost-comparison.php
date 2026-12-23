@@ -37,6 +37,24 @@ $number = static function ($value, int $decimals = 2) use ($escape): string {
 $percent = static function (float $part, float $whole): string {
     return $whole > 0 ? number_format($part / $whole * 100, 1) . '%' : '—';
 };
+// 差额着色（2026-12-23）：正数＝有节余/利润，绿；负数＝超出清单价/超支，红；零与否不给色。
+$signClass = static function ($value): string {
+    if ($value === null || $value === '') {
+        return '';
+    }
+    $diff = (float) $value;
+
+    return $diff > 0.0049 ? ' is-pos' : ($diff < -0.0049 ? ' is-neg' : '');
+};
+$signedMoney = static function ($value, string $empty = '—') use ($moneyOr, $signClass): string {
+    if ($value === null) {
+        return $moneyOr(null, $empty);
+    }
+    $class = trim($signClass($value));
+    $text = $moneyOr($value, $empty);
+
+    return $class === '' ? $text : '<span class="' . $class . '">' . $text . '</span>';
+};
 // 图表轴标签：一万以上折万元，一万以下直接给元，避免「0.0 万」这种看不出量级的写法。
 $axisMoney = static function (?float $value): string {
     if ($value === null) {
@@ -124,7 +142,7 @@ foreach ($report['items'] as $item) {
     <div class="costcmp-metric">
         <span class="costcmp-metric__label">已组价部分：收入 − 测算</span>
         <?php if ($hasMeasured): ?>
-            <span class="costcmp-metric__value"><?= $escape(number_format($pricedDiff, 2)) ?></span>
+            <span class="costcmp-metric__value<?= $signClass($pricedDiff) ?>"><?= $escape(number_format($pricedDiff, 2)) ?></span>
             <span class="costcmp-metric__sub">
                 只比已组价的 <?= (int) $overview['priced_items'] ?> 项（清单 <?= $escape(number_format((float) $overview['priced_income'], 2)) ?>
                 − 测算 <?= $escape(number_format((float) $overview['measured'], 2)) ?>）；未组价部分不参与。
@@ -140,7 +158,7 @@ foreach ($report['items'] as $item) {
             <span class="costcmp-metric__value is-unknown">未接入</span>
             <span class="costcmp-metric__sub">实际费用归集后才能算经营结果。</span>
         <?php else: ?>
-            <span class="costcmp-metric__value"><?= $escape(number_format($actualDiff, 2)) ?></span>
+            <span class="costcmp-metric__value<?= $signClass($actualDiff) ?>"><?= $escape(number_format($actualDiff, 2)) ?></span>
             <span class="costcmp-metric__sub">阶段性经营分析，不等同最终利润；实际是累计发生额，范围可能与清单量不一致。</span>
         <?php endif; ?>
     </div>
@@ -202,7 +220,7 @@ foreach ($report['items'] as $item) {
                             <td class="costcmp-num"><?= (int) $row['priced_items'] ?></td>
                             <td class="costcmp-num"><?= $moneyOr($row['priced_income'], '—') ?></td>
                             <td class="costcmp-num"><?= $moneyOr($rowPriced ? $row['measured'] : null, '未组价') ?></td>
-                            <td class="costcmp-num"><?= $moneyOr($rowPriced ? $diff : null, '—') ?></td>
+                            <td class="costcmp-num"><?= $signedMoney($rowPriced ? $diff : null) ?></td>
                             <td class="costcmp-num"><?= (int) $row['unpriced_items'] ?></td>
                             <td class="costcmp-num"><?= (int) $row['unlinked_items'] ?></td>
                         </tr>
@@ -216,7 +234,7 @@ foreach ($report['items'] as $item) {
                         <th class="costcmp-num"><?= (int) $overview['priced_items'] ?></th>
                         <th class="costcmp-num"><?= $moneyOr($overview['priced_income'], '—') ?></th>
                         <th class="costcmp-num"><?= $moneyOr($hasMeasured ? $overview['measured'] : null, '未组价') ?></th>
-                        <th class="costcmp-num"><?= $moneyOr($hasMeasured ? $pricedDiff : null, '—') ?></th>
+                        <th class="costcmp-num"><?= $signedMoney($hasMeasured ? $pricedDiff : null) ?></th>
                         <th class="costcmp-num"><?= (int) $overview['unpriced_items'] ?></th>
                         <th class="costcmp-num"><?= (int) $overview['unlinked_items'] ?></th>
                     </tr>
@@ -259,7 +277,7 @@ foreach ($report['items'] as $item) {
                                     <td class="costcmp-num"><?= $money($item['income']) ?></td>
                                     <td class="costcmp-num"><?= $money($item['unit_cost']) ?></td>
                                     <td class="costcmp-num"><?= $money($item['measured']) ?></td>
-                                    <td class="costcmp-num"><?= $money($item['diff']) ?></td>
+                                    <td class="costcmp-num"><?= $signedMoney($item['diff']) ?></td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -375,7 +393,7 @@ foreach ($report['items'] as $item) {
                             <td class="costcmp-num"><?= $money($row['unit_cost']) ?></td>
                             <td class="costcmp-num"><?= $money($row['target_cost']) ?></td>
                             <td class="costcmp-num"><?= $moneyOr($row['actual_cost'], '未归集') ?></td>
-                            <td class="costcmp-num"><?= $money($row['diff']) ?></td>
+                            <td class="costcmp-num"><?= $row['actual_cost'] === null ? '<span class="muted">未归集</span>' : $signedMoney($row['diff'], '未组价') ?></td>
                             <td><span class="badge <?= $status[1] ?>"><?= $escape($status[0]) ?></span></td>
                         </tr>
                     <?php endforeach; ?>
@@ -385,7 +403,7 @@ foreach ($report['items'] as $item) {
                         <th colspan="8">合计<?= $filterDiscipline !== '' ? '（当前筛选）' : '' ?></th>
                         <th class="costcmp-num"><?= $materialTotals['has_target'] ? $escape(number_format($materialTotals['target'], 2)) : '<span class="muted">—</span>' ?></th>
                         <th class="costcmp-num"><?= $materialTotals['has_actual'] ? $escape(number_format($materialTotals['actual'], 2)) : '<span class="muted">未接入</span>' ?></th>
-                        <th class="costcmp-num"><?= ($materialTotals['has_target'] && $materialTotals['has_actual']) ? $escape(number_format($materialTotals['diff'], 2)) : '<span class="muted">—</span>' ?></th>
+                        <th class="costcmp-num"><?= ($materialTotals['has_target'] && $materialTotals['has_actual']) ? $signedMoney($materialTotals['diff']) : '<span class="muted">—</span>' ?></th>
                         <th></th>
                     </tr>
                 </tfoot>
@@ -460,7 +478,7 @@ foreach ($report['items'] as $item) {
             <?php else: ?>
                 未归集的专业画虚线占位，不按 0 计；「跨专业 / 未挂清单」是同一批材料被多个专业引用或没有清单引用时的实际成本，不摊到专业。
             <?php endif; ?>
-            清单收入不含税，实际成本取费用记录净额（含冲销/调整），两者可直接并列但不相减成「超支」；超支/结余的判定要等同范围、同时间区间的口径。
+            清单收入不含税，实际成本取费用记录净额（含冲销/调整）；差额为正表示收入高于已归集实际（绿），为负表示实际已超出清单价（红），只看已归集部分的阶段性参考。
         </p>
     </div>
 </section>
@@ -479,6 +497,7 @@ foreach ($report['items'] as $item) {
         · <b>实际成本</b>＝实际费用记录的项目净额（原记录＋冲销＋调整），按材料归集；
         只取费用记录这一层，不含采购收货、劳务工日与财务实付，三层不可相加（见 FEATURES 1.6）。<br>
         · 差额只在两端都有值时给出；<b>不显示利润率</b>，金额差也不等同于最终利润，标注为阶段性经营分析。<br>
+        · 差额着色：<span class="is-pos">正数（有节余 / 利润）绿字</span>，<span class="is-neg">负数（超出清单价 / 超支）红字</span>，0 与缺值不着色；导出的 Excel 同一套绿/红字。<br>
         · 金额按记录原币直接汇总，本币为人民币；外币记录未做汇率换算。<br>
         · 导出口径与页面一致：三张工作表分别对应上述三个区块。
     </p>
