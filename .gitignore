@@ -5,3 +5,16 @@
 index.php
 public/s/*
 *Zone.Identifier*
+
+# Local development/design notes and generated prototypes
+/[0-9]*_Project_O_*
+/Project_O_*
+/28_消项开发指南.md
+/材料估算明细分析.md
+/_archive/
+
+# Local database snapshots (schema migrations remain tracked)
+/project_o_*_*.sql
+
+# Local Copilot/agent development tooling
+/.kilo/
