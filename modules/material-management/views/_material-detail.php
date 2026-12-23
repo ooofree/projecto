@@ -137,14 +137,20 @@ $natureTone = match ($material['business_nature']) {
     <h3 class="drawer-section-title">供应链报价</h3>
     <?php if ($detail['quotations'] !== []): ?>
         <table class="report-table drawer-table">
-            <thead><tr><th>供应商</th><th>品牌</th><th>供应商材料</th><th class="is-numeric">单价</th><th>币种</th><th>报价日期</th></tr></thead>
+            <thead><tr><th>供应商</th><th>品牌</th><th>供应商材料</th><th class="is-numeric">报价单价</th><th class="is-numeric">不含税单价</th><th>币种</th><th>报价日期</th></tr></thead>
             <tbody>
-            <?php foreach ($detail['quotations'] as $quotation): ?>
+            <?php foreach ($detail['quotations'] as $quotation):
+                $priceExTax = $quotation['price_ex_tax'] ?? null;
+                if ($priceExTax === null || $priceExTax === '') {
+                    $priceExTax = (float) $quotation['purchase_unit_price'] / (1 + (float) $quotation['confirmed_tax_rate']);
+                }
+            ?>
                 <tr<?= (int) $quotation['quotation_id'] === $defaultQuotationId ? ' class="is-default-quotation"' : '' ?>>
                     <td><?= $escape($quotation['supplier_name']) ?></td>
                     <td><?= $escape($quotation['brand_name'] ?? '—') ?></td>
                     <td><?= $escape($quotation['supplier_material_name']) ?></td>
                     <td class="is-numeric"><?= $escape(number_format((float) $quotation['purchase_unit_price'], 2, '.', '')) ?></td>
+                    <td class="is-numeric"><?= $escape(number_format((float) $priceExTax, 2, '.', '')) ?></td>
                     <td><?= $escape($quotation['currency_code']) ?></td>
                     <td><?= $escape((string) $quotation['quotation_date']) ?></td>
                 </tr>
@@ -171,7 +177,7 @@ $natureTone = match ($material['business_nature']) {
         <div>
             <dt>招标清单</dt>
             <dd><?= $detail['tender']['items'] > 0
-                ? (int) $detail['tender']['items'] . ' 项 · 数量合计 ' . $escape(number_format($detail['tender']['quantity'], 2, '.', '')) . ' · 金额合计 ' . $money($detail['tender']['amount']) . ' 元（按清单单价直接合计，不折算汇率）'
+                ? (int) $detail['tender']['items'] . ' 项 · 数量合计 ' . $escape(number_format($detail['tender']['quantity'], 2, '.', '')) . ' · 金额合计 ' . $money($detail['tender']['amount']) . ' 元（按清单不含税单价直接合计，不折算汇率）'
                 : '<span class="muted">暂无记录：清单未挂接本材料</span>' ?></dd>
         </div>
     </dl>

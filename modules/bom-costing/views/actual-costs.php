@@ -103,15 +103,16 @@ $normalRecords = array_filter($records, static fn (array $r): bool => (string) $
                 <?php endforeach; ?>
             </select>
         </label>
-        <label>金额<input type="number" name="amount" step="0.0001" required></label>
+        <label>不含税金额<input type="number" name="amount" step="0.0001" required></label>
         <label>发生日期<input type="date" name="occurred_at" value="<?= \ProjectO\Support::nowLocal('Y-m-d') ?>" required></label>
         <label>税口径
             <select name="tax_status">
-                <option value="unknown">未知</option>
-                <option value="taxable">含税/应税</option>
+                <option value="unknown">未标注</option>
+                <option value="taxable">应税（金额仍为不含税）</option>
                 <option value="exempt">免税</option>
             </select>
         </label>
+        <p class="muted field-wide">金额按发票<b>不含税金额</b>录入（价税合计 − 税额）。税口径仅作记录标记，不参与成本计算。</p>
         <label class="field-wide">说明<textarea name="description" rows="2"></textarea></label>
         <div class="field-wide"><button class="button button-primary" type="submit">登记费用</button></div>
     </form>

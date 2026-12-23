@@ -276,7 +276,8 @@ $db->exec(
 $db->exec(
     'CREATE TABLE Material_Quotations (
         quotation_id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, supplier_material_id INTEGER NOT NULL,
-        material_id INTEGER NOT NULL, purchase_unit_price NUMERIC NOT NULL, quotation_date TEXT NOT NULL,
+        material_id INTEGER NOT NULL, purchase_unit_price NUMERIC NOT NULL,
+        price_basis TEXT NOT NULL DEFAULT "tax_included", price_ex_tax NUMERIC, quotation_date TEXT NOT NULL,
         currency_code TEXT NOT NULL, min_order_quantity NUMERIC, confirmed_tax_rate NUMERIC NOT NULL DEFAULT 0,
         version INTEGER NOT NULL DEFAULT 1
     )'
@@ -451,6 +452,8 @@ $quoteId = $catalog->saveQuotation(1, [
 ]);
 materialTestCheck((int) $db->query('SELECT version FROM Material_Quotations')->fetchColumn() === 1, 'New quotations must start at version 1.');
 materialTestCheck((string) $db->query('SELECT confirmed_tax_rate FROM Material_Quotations')->fetchColumn() === '0.13', 'Tax percentage must be stored as its confirmed decimal snapshot.');
+materialTestCheck((string) $db->query('SELECT price_basis FROM Material_Quotations')->fetchColumn() === 'tax_included', 'Quotations must default to the tax-included price basis.');
+materialTestCheck(abs((float) $db->query('SELECT price_ex_tax FROM Material_Quotations')->fetchColumn() - 109.2478) < 0.00005, 'Tax-included quotations must be converted to an ex-tax unit price.');
 materialTestCheck((int) $db->query('SELECT COUNT(*) FROM Material_Mappings')->fetchColumn() === 1, 'Saving a quotation must maintain the material mapping.');
 materialTestExpectStatus(
     static fn () => $catalog->saveQuotation(1, [
@@ -478,6 +481,34 @@ $catalog->saveQuotation(1, [
     'confirmed_tax_rate' => '13',
 ]);
 materialTestCheck((int) $db->query('SELECT version FROM Material_Quotations')->fetchColumn() === 2, 'Quotation edits must increment the version.');
+materialTestCheck(abs((float) $db->query('SELECT price_ex_tax FROM Material_Quotations')->fetchColumn() - 109.7345) < 0.00005, 'Editing a tax-included quotation must recompute the ex-tax unit price.');
+$catalog->saveQuotation(1, [
+    'quotation_id' => (string) $quoteId,
+    'version' => '2',
+    'material_id' => (string) $materialId,
+    'supplier_material_id' => (string) $supplierMaterialId,
+    'purchase_unit_price' => '200.0000',
+    'price_basis' => 'tax_excluded',
+    'quotation_date' => '2026-03-02',
+    'currency_code' => 'CNY',
+    'confirmed_tax_rate' => '13',
+]);
+materialTestCheck((string) $db->query('SELECT price_basis FROM Material_Quotations')->fetchColumn() === 'tax_excluded', 'An explicitly ex-tax quotation must keep its price basis.');
+materialTestCheck(abs((float) $db->query('SELECT price_ex_tax FROM Material_Quotations')->fetchColumn() - 200.0) < 0.00005, 'Ex-tax quotations must not be divided by the tax rate again.');
+materialTestExpectStatus(
+    static fn () => $catalog->saveQuotation(1, [
+        'quotation_id' => (string) $quoteId,
+        'version' => '3',
+        'material_id' => (string) $materialId,
+        'supplier_material_id' => (string) $supplierMaterialId,
+        'purchase_unit_price' => '200',
+        'price_basis' => 'unknown',
+        'quotation_date' => '2026-03-03',
+        'currency_code' => 'CNY',
+    ]),
+    422,
+    'Unknown price bases must be rejected.'
+);
 materialTestExpectStatus(
     static fn () => $catalog->saveQuotation(1, [
         'quotation_id' => (string) $quoteId,

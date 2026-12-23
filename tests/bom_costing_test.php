@@ -79,7 +79,8 @@ $db->exec('CREATE TABLE Auxiliary_Materials (
 )');
 $db->exec('CREATE TABLE Material_Quotations (
     quotation_id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, supplier_material_id INTEGER NOT NULL,
-    material_id INTEGER NOT NULL, purchase_unit_price NUMERIC NOT NULL, quotation_date TEXT NOT NULL,
+    material_id INTEGER NOT NULL, purchase_unit_price NUMERIC NOT NULL,
+    price_basis TEXT NOT NULL DEFAULT "tax_included", price_ex_tax NUMERIC, quotation_date TEXT NOT NULL,
     currency_code TEXT NOT NULL, min_order_quantity NUMERIC, confirmed_tax_rate NUMERIC NOT NULL DEFAULT 0,
     version INTEGER NOT NULL DEFAULT 1, valid_from TEXT, valid_to TEXT, status TEXT NOT NULL DEFAULT "active",
     tax_status TEXT NOT NULL DEFAULT "unknown", pricing_unit TEXT,

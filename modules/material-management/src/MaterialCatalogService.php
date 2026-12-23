@@ -266,7 +266,8 @@ final class MaterialCatalogService
             )->fetchAll(),
             'quotations' => $this->projectQuery(
                 'SELECT q.quotation_id, q.material_id, q.supplier_material_id,
-                        q.purchase_unit_price, q.quotation_date, q.currency_code,
+                        q.purchase_unit_price, q.price_basis, q.price_ex_tax,
+                        q.quotation_date, q.currency_code,
                         q.min_order_quantity, q.confirmed_tax_rate, q.version,
                         m.material_name, m.material_code, sm.supplier_material_name,
                         sm.supplier_material_code, s.supplier_name
@@ -1221,23 +1222,30 @@ final class MaterialCatalogService
         $minimum = $this->optionalDecimal($data['min_order_quantity'] ?? null, 8, 4, '最小起订量');
         $taxPercent = $this->optionalPercentage($data['confirmed_tax_rate'] ?? '0');
         $taxRate = number_format(((float) ($taxPercent ?? '0')) / 100, 4, '.', '');
+        // 报价口径：供应商报的是含税价还是不含税价。成本链只认不含税价，
+        // 由报价行当场折算落地（price_ex_tax），BOM 不再做任何税务换算。
+        $basis = $this->quotationPriceBasis($data['price_basis'] ?? null);
+        $priceExTax = $this->priceExcludingTax($price, $taxRate, $basis);
 
         $this->db->beginTransaction();
         try {
             if ($id === null) {
                 $stmt = $this->db->prepare(
                     'INSERT INTO Material_Quotations
-                        (project_id, supplier_material_id, material_id, purchase_unit_price, quotation_date,
-                         currency_code, min_order_quantity, confirmed_tax_rate, version)
+                        (project_id, supplier_material_id, material_id, purchase_unit_price, price_basis,
+                         price_ex_tax, quotation_date, currency_code, min_order_quantity,
+                         confirmed_tax_rate, version)
                      VALUES
-                        (:project_id, :supplier_material_id, :material_id, :price, :quotation_date,
-                         :currency, :minimum, :tax_rate, 1)'
+                        (:project_id, :supplier_material_id, :material_id, :price, :price_basis,
+                         :price_ex_tax, :quotation_date, :currency, :minimum, :tax_rate, 1)'
                 );
                 $stmt->execute([
                     'project_id' => $projectId,
                     'supplier_material_id' => $supplierMaterialId,
                     'material_id' => $materialId,
                     'price' => $price,
+                    'price_basis' => $basis,
+                    'price_ex_tax' => $priceExTax,
                     'quotation_date' => $date,
                     'currency' => $currency,
                     'minimum' => $minimum,
@@ -1264,7 +1272,8 @@ final class MaterialCatalogService
                 $stmt = $this->db->prepare(
                     'UPDATE Material_Quotations
                      SET supplier_material_id = :supplier_material_id, material_id = :material_id,
-                         purchase_unit_price = :price, quotation_date = :quotation_date,
+                         purchase_unit_price = :price, price_basis = :price_basis,
+                         price_ex_tax = :price_ex_tax, quotation_date = :quotation_date,
                          currency_code = :currency, min_order_quantity = :minimum,
                          confirmed_tax_rate = :tax_rate, version = version + 1
                      WHERE quotation_id = :id AND project_id = :project_id
@@ -1275,6 +1284,8 @@ final class MaterialCatalogService
                     'supplier_material_id' => $supplierMaterialId,
                     'material_id' => $materialId,
                     'price' => $price,
+                    'price_basis' => $basis,
+                    'price_ex_tax' => $priceExTax,
                     'quotation_date' => $date,
                     'currency' => $currency,
                     'minimum' => $minimum,
@@ -1642,6 +1653,35 @@ final class MaterialCatalogService
             throw new HttpException('确认税率须在 0 到 100 之间。', 422);
         }
         return $number;
+    }
+
+    /** 报价口径：缺省视为含税（供应商口头/历史报价默认都是含税价）。 */
+    private function quotationPriceBasis(mixed $value): string
+    {
+        if ($value === null || $value === '') {
+            return 'tax_included';
+        }
+        if (!is_string($value)) {
+            throw new HttpException('报价口径格式无效。', 422);
+        }
+        $value = trim($value);
+        if (!in_array($value, ['tax_included', 'tax_excluded'], true)) {
+            throw new HttpException('报价口径只能是含税价或不含税价。', 422);
+        }
+        return $value;
+    }
+
+    /**
+     * 折算不含税单价：含税口径除以 (1 + 税率)，不含税口径直接取原价。
+     * 结果按 4 位小数落地，与金额列精度一致。
+     */
+    private function priceExcludingTax(string $price, string $taxRate, string $basis): string
+    {
+        $amount = (float) $price;
+        if ($basis === 'tax_included' && (float) $taxRate > 0) {
+            $amount /= 1 + (float) $taxRate;
+        }
+        return number_format(round($amount, 4), 4, '.', '');
     }
 
     private function optionalCurrency(mixed $value): ?string

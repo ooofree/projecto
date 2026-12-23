@@ -103,7 +103,7 @@ $amountPercent = $allAmount > 0 ? ($linkedAmount / $allAmount * 100) : 0;
             <label>项目名称<input type="text" name="item_name" maxlength="255" required></label>
             <label>计量单位<input type="text" name="unit" maxlength="50" required placeholder="如 m2 / 台 / 项"></label>
             <label>数量<input type="number" name="quantity" min="0" step="0.0001" required></label>
-            <label>综合单价<input type="number" name="unit_price" min="0" step="0.0001" required></label>
+            <label>综合单价（不含税）<input type="number" name="unit_price" min="0" step="0.0001" required></label>
             <label>楼层
                 <select name="floor_id">
                     <option value="">不分楼层</option>
@@ -145,6 +145,11 @@ $amountPercent = $allAmount > 0 ? ($linkedAmount / $allAmount * 100) : 0;
         <span class="toolbar-count" data-boq-filter-count></span>
     </div>
 
+    <p class="muted" style="margin:10px 14px">
+        清单单价按甲方清单原值录入，一律是<b>不含税综合单价</b>（导入同时识别「综合单价」「除税综合单价」）；
+        税金不进清单口径，因此合价可直接与 BOM 不含税成本、实际不含税发生额对比。
+    </p>
+
     <?php if ($items === []): ?>
         <p class="empty-state">当前项目尚无招标清单。可上传甲方导出的 xlsx，或手工录入。</p>
     <?php endif; ?>
@@ -183,8 +188,8 @@ $amountPercent = $allAmount > 0 ? ($linkedAmount / $allAmount * 100) : 0;
                             <th>工作内容描述</th>
                             <th>单位</th>
                             <th class="num">数量</th>
-                            <th class="num">综合单价</th>
-                            <th class="num">合价</th>
+                            <th class="num">综合单价（不含税）</th>
+                            <th class="num">合价（不含税）</th>
                             <th>父材料</th>
                             <th>楼层</th>
                             <th>备注</th>
@@ -326,7 +331,7 @@ echo json_encode([
         <label>项目名称<input type="text" name="item_name" maxlength="255" required></label>
         <label>计量单位<input type="text" name="unit" maxlength="50" required></label>
         <label>数量<input type="number" name="quantity" min="0" step="0.0001" required></label>
-        <label>综合单价<input type="number" name="unit_price" min="0" step="0.0001" required></label>
+        <label>综合单价（不含税）<input type="number" name="unit_price" min="0" step="0.0001" required></label>
         <label>楼层
             <select name="floor_id">
                 <option value="">不分楼层</option>

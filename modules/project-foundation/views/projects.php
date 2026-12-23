@@ -396,7 +396,7 @@ $cockpitToneClass = static function (string $tone): string {
                             </div>
                         <?php endforeach; ?>
                     </dl>
-                    <p class="cockpit-caption">目标成本为成本价口径（Σ 数量×单价，不含管理费/利润/税）；施工实耗为手工台账净额。</p>
+                    <p class="cockpit-caption">目标成本为成本价口径（Σ 数量×不含税单价，不含管理费/利润/税）；施工实耗为手工台账净额。</p>
                 <?php endif; ?>
             </article>
         </div>

@@ -1103,7 +1103,7 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
             [
                 'label' => '目标成本',
                 'value' => $costs['target'] > 0 ? self::money($costs['target']) : '无数据',
-                'note' => '成本价口径，不含管理费/利润/税；未组价（成本口径，含零计价）' . $costs['unpriced_count'] . ' 项不计入',
+                'note' => '成本价口径（数量×不含税单价），不含管理费/利润/税；未组价（成本口径，含零计价）' . $costs['unpriced_count'] . ' 项不计入',
                 'tone' => $costs['unpriced_count'] > 0 ? 'warn' : ($costs['target'] > 0 ? 'ok' : 'muted'),
             ],
             [

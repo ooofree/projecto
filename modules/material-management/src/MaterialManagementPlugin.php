@@ -670,7 +670,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'meta' => [
                 '导出时间: ' . Support::nowLocal('Y-m-d H:i:s'),
                 '材料行数: ' . count($summary['rows']) . ($filterNotes === [] ? '（全部专业）' : '（' . implode(' · ', $filterNotes) . '）'),
-                '口径: 目标成本为成本价口径（数量×单价，不含管理费、利润、税）；实际与子件已发生同口径；缺失数据显示「未知」，不按 0 计',
+                '口径: 目标成本为成本价口径（数量×不含税单价，不含管理费、利润、税）；实际与子件已发生同口径；缺失数据显示「未知」，不按 0 计',
             ],
             'fixedWidths' => [
                 0 => 18.0,

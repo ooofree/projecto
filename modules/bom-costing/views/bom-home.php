@@ -48,7 +48,7 @@ $pricedComplete = (int) $costing['total'] > 0 && (int) $data['unpriced_materials
     <article class="stat bom-layer">
         <span class="stat-label">目标成本</span>
         <span class="stat-value"><?= $hasTarget ? $escape($money($costs['target'])) . ' 元' : '<span class="muted">无数据</span>' ?></span>
-        <span class="stat-foot">成本价口径，不含管理费/利润/税；未组价（成本口径，含零计价）<?= (int) $costs['unpriced_count'] ?> 项不计入</span>
+        <span class="stat-foot">成本价口径（数量×不含税单价），不含管理费/利润/税；未组价（成本口径，含零计价）<?= (int) $costs['unpriced_count'] ?> 项不计入</span>
     </article>
     <article class="stat bom-layer">
         <span class="stat-label">施工实耗</span>

@@ -13,7 +13,9 @@ use PDO;
  *   ④ 共享基准价（辅材和目录项直接引用全局资源身份）
  *   ⑤ 缺价：返回 missing，禁按零、禁伪装完整。
  *
- * 本类只解析"当前有效输入"，不做金额公式计算（税率/抵扣/舍入定案前不落数值公式）。
+ * 本类只解析"当前有效输入"，不做金额公式计算。
+ * 税口径：材料报价一律返回**不含税单价**（报价行已按 price_basis 折算落 price_ex_tax），
+ * 成本链不再做任何税务换算；辅材/目录项价格本身不含税。
  * 有效性过滤：status = active；valid_from 为空或 <= 今天；valid_to 为空或 >= 今天。
  * 辅材及资源目录价格的单位直接读取其目录，不依赖价格表中保存的旧单位快照。
  */
@@ -183,7 +185,8 @@ final class PriceResolver
     private function findDefaultQuotation(int $projectId, int $materialId, string $today): ?array
     {
         $stmt = $this->db->prepare(
-            'SELECT q.quotation_id, q.purchase_unit_price, q.currency_code, q.pricing_unit, q.tax_status
+            'SELECT q.quotation_id, q.purchase_unit_price, q.currency_code, q.pricing_unit, q.tax_status,
+                    COALESCE(q.price_ex_tax, q.purchase_unit_price) AS unit_price_ex_tax
              FROM Material_Quotations q
              JOIN Materials m ON m.material_id = q.material_id AND m.project_id = q.project_id
              WHERE q.project_id = :project_id
@@ -210,7 +213,8 @@ final class PriceResolver
     {
         // 先过滤有效性，再按生效日（quotation_date）排序；同日决胜 quotation_id 最大（决策 5）。
         $stmt = $this->db->prepare(
-            'SELECT quotation_id, purchase_unit_price, currency_code, pricing_unit, tax_status
+            'SELECT quotation_id, purchase_unit_price, currency_code, pricing_unit, tax_status,
+                    COALESCE(price_ex_tax, purchase_unit_price) AS unit_price_ex_tax
              FROM Material_Quotations
              WHERE project_id = :project_id
                AND material_id = :material_id
@@ -245,12 +249,19 @@ final class PriceResolver
      */
     private function quotationResult(string $status, array $row): array
     {
+        // 成本链只认不含税价：报价行已按报价口径折算并落 price_ex_tax；
+        // 列为空（历史行/未回填）时回退报价原价，避免整行取价失败。
+        $unitPrice = $row['unit_price_ex_tax'] ?? null;
+        if ($unitPrice === null || $unitPrice === '') {
+            $unitPrice = $row['purchase_unit_price'] ?? null;
+        }
+
         return [
             'status' => $status,
             'quotation_id' => (int) $row['quotation_id'],
             'project_cost_price_id' => null,
             'shared_cost_baseline_id' => null,
-            'unit_price' => (string) $row['purchase_unit_price'],
+            'unit_price' => $unitPrice === null ? null : (string) $unitPrice,
             'currency_code' => (string) $row['currency_code'],
             'pricing_unit' => $row['pricing_unit'] !== null ? (string) $row['pricing_unit'] : '',
             'tax_status' => (string) ($row['tax_status'] ?? 'unknown'),
