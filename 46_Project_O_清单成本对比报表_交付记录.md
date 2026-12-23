@@ -79,7 +79,9 @@ composer test                           # 全量通过
 
 #6. **横向柱状图几何（2026-12-23）**：`cost-comparison.php` 第三节参数 `labelW=124 / areaW=560 / padR=62 / topAxis=24 / rowH=54 / barH=13 / barGap=6`，`chartW=746`；刻度用 `$axisMoney`（≥1 万折万、不足一万给元）；`.cmp-grid` 画刻度线（0 线用 `--border-strong`），`.cmp-value` 标条尾金额、`.cmp-value--in` 为条内白字。
 
-7. **专业页三价图收紧（2026-12-23）**：单专业三价图改成紧凑横向图——`labelW=196 / areaW=676 / padR=98`（`chartW=970`，一屏放得下、不再横向滚），`topAxis=22 / rowH=34 / barH=6 / gapY=5.5`；材料名右对齐贴住基线（`x=labelW-10`、`text-anchor=end`，超 18 字截断），原先压在柱位上的「单位 · 清单量 / 测算量」子行去掉（信息在下方明细表逐列可查）；顶部补 0 / 25% / 50% / 75% / 100% 金额刻度 + 网格线，条尾金额过万折「万」；缺值不画柱也不写小字（41 行逐行写「未组价 / 未接入」会糊成一片），语义写进图下注释、逐条状态看明细表；`svg` 加 `.costcmp-three__scroll`（min-width 970），窄窗口横向滚动。32 个材料的图高从 2050 压到约 1130。总表第三节的专业名同样右对齐贴基线。
+7. **专业页三价图收紧（2026-12-23）**：单专业三价图改成紧凑横向图——`padR=98`（`chartW=970`，一屏放得下、不再横向滚），`topAxis=22 / rowH=34 / barH=6 / gapY=5.5`；材料名右对齐贴住基线（`x=labelW-10`、`text-anchor=end`），原先压在柱位上的「单位 · 清单量 / 测算量」子行去掉（信息在下方明细表逐列可查）；顶部补 0 / 25% / 50% / 75% / 100% 金额刻度 + 网格线，条尾金额过万折「万」；缺值不画柱也不写小字（41 行逐行写「未组价 / 未接入」会糊成一片），语义写进图下注释、逐条状态看明细表；`svg` 加 `.costcmp-three__scroll`（min-width 970），窄窗口横向滚动。32 个材料的图高从 2050 压到约 1130。总表第三节的专业名同样右对齐贴基线。
+
+7.1 **标签列自适应 + 单专业导出（2026-12-23）**：`labelW` 不再写死，按本页最长材料名实测宽度算（10.5px 字：中文 1 字宽、西文 0.56 字宽），`labelW = min(210, max(84, ceil(最长名宽)+14))`，`areaW = 970 − labelW − padR`，总宽仍 970 所以 CSS 的 `max-width/min-width` 不用动；装饰页实测最长名 149.5 → `labelW=164 / areaW=708`（原 232/640），省出的 68px 全部给柱区。截断改按宽度判定（`$trimLabel`），不再一律 20 字。单专业页新增页头「导出 Excel」按钮 → `POST material.cost_comparison.discipline.export` → `CostComparisonService::disciplineExportSheets()`：单表、12 列与页面明细同序、只含本专业材料、合计行高亮、差额沿用 `accentCells` 7/8 绿红；文件名 `三价对比_<项目>_<专业>_<Ymd>_<序号>.xlsx`，序号键 `material.cost_comparison.discipline_export_sequence`，审计 `material.cost_comparison.discipline.export`。实测导出装饰页 A1:L39（32 材料 + 合计），色阶 7/8 命中 5 处。
 
 ## 5.1 路由修复（2026-12-23 用户反馈「点开页面 → 页面不存在 / 未找到对应操作」）
 

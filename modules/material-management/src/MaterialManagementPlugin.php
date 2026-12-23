@@ -69,6 +69,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'cost-comparison' => $this->costComparisonIndex($input),
             'cost-comparison-discipline' => $this->costComparisonDisciplineIndex($input),
             'cost_comparison.export' => $this->exportCostComparison($input),
+            'cost_comparison.discipline.export' => $this->exportCostComparisonDiscipline($input),
             'category.save' => $this->saveCategory($input),
             'category.delete' => $this->deleteCategory($input),
             'material.save' => $this->saveMaterial($input),
@@ -789,6 +790,43 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'material.cost_comparison.export',
             'Exported cost comparison for project ' . $projectId
                 . ' (discipline: ' . ($discipline === '' ? 'all' : $discipline) . ').'
+        );
+
+        return PluginResponse::download(
+            $fileName,
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            $body
+        );
+    }
+
+    /**
+     * 单专业三价对比导出：只导当前专业的材料三价明细（一张表，列与页面明细表一致），
+     * 不重复总表导出的四个区块。文件名带项目 + 专业，便于和总表导出区分。
+     */
+    private function exportCostComparisonDiscipline(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'view_projects');
+        $project = $this->context->requireCurrentProject();
+        $projectId = (int) $project['project_id'];
+
+        $discipline = is_string($input['discipline'] ?? null) ? trim((string) $input['discipline']) : '';
+        $three = $this->costComparison->threePriceDiscipline($projectId, $discipline);
+        $group = $three['group'] ?? null;
+        $groupName = (string) ($group['name'] ?? '专业');
+        $sheets = $this->costComparison->disciplineExportSheets($projectId, (string) $project['project_name'], $discipline);
+
+        $exportDay = Support::nowLocal('Ymd');
+        $exportSequence = Support::nextDailySequence($this->context->db, 'material.cost_comparison.discipline_export_sequence', $exportDay);
+        $projectLabel = Support::safeFileSegment((string) $project['project_name']) ?: '项目';
+        $groupLabel = Support::safeFileSegment($groupName) ?: '专业';
+        $fileName = '三价对比_' . $projectLabel . '_' . $groupLabel . '_' . $exportDay . '_' . $exportSequence . '.xlsx';
+
+        $body = XlsxWorkbook::buildSheets($sheets);
+        Support::audit(
+            $this->context->db,
+            'material.cost_comparison.discipline.export',
+            'Exported three-price comparison for project ' . $projectId . ' (discipline: ' . ($discipline === '' ? 'default' : $discipline) . ').'
         );
 
         return PluginResponse::download(

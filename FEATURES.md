@@ -20,7 +20,7 @@
 | 财务与费用 | 实际项目支出、管理成本、差旅、税率/费用设置、多币种汇率和相关审计/报表 | Actual_Project_Expenses、Actual_Management_Cost、Management_Travel_Costs、Exchange_Rates、Currencies、Tax_Rates |
 | 文档与协作 | 图纸、深化图、传递/版本、审核/批注、图纸变更与竣工状态、问题、RFI、函件、材料样品、分享、活动、统计、文件上传下载、报表导出 | drawings、shop drawings、transmissions、reviews、drawing changes、issues、RFIs、correspondences、samples（以实际 DDL 核准） |
 | 人力资源 | 员工资料、护照、签证及历史、工资/薪资、工资导出、节假日和相关状态 | Employees、Employee_Passports、Employee_Visas、Employee_Visa_History、payroll 相关表 |
-| 清单成本对比 | 项目清单维度的只读三向对比：清单收入（甲方综合单价×招标量，不含税）、测算成本（全报表统一 BOM 单价×测算数量）、实际费用净额并列；按专业汇总 + 已组价清单项明细 + 材料测算/实际对比 + 清单与实际成本横向柱状图（一专业一行、收入与实共用一根金额轴） + 三价对比（按材料、按金额，每个专业一张独立页：三柱紧凑横向图（顶部金额刻度、条尾金额、缺值画虚线短柱）+ 连续明细表 + 合计行）；差额正绿负红；Excel 四表导出 | 只读聚合 Tender_Boq_Items、bom_costings + cost_line_results、actual_cost_records、Initial_Cost_Estimate_Detail；不落对比结果表 |
+| 清单成本对比 | 项目清单维度的只读三向对比：清单收入（甲方综合单价×招标量，不含税）、测算成本（全报表统一 BOM 单价×测算数量）、实际费用净额并列；按专业汇总 + 已组价清单项明细 + 材料测算/实际对比 + 清单与实际成本横向柱状图（一专业一行、收入与实共用一根金额轴） + 三价对比（按材料、按金额，每个专业一张独立页：三柱紧凑横向图（顶部金额刻度、条尾金额、缺值画虚线短柱、标签列按最长材料名自适应）+ 连续明细表 + 合计行 + 单专业 Excel 导出）；差额正绿负红；Excel 四表导出 | 只读聚合 Tender_Boq_Items、bom_costings + cost_line_results、actual_cost_records、Initial_Cost_Estimate_Detail；不落对比结果表 |
 | 项目报表与看板 | 只读汇总项目状态、进展、总价概况及动态；按角色汇总可访问项目或经专门权限查看全平台 | 通过业务插件只读查询契约获取，不拥有/改写项目业务数据；币种与总体进度口径待确认 |
 | 导入导出 | 材料/库存/房间/项目主跟踪、招标与预算/实际对比、成本、生命周期等查询、CSV/Excel/PDF 导出和批量导入 | 导出数据范围、币种/精度和权限与原行为一致 |
 

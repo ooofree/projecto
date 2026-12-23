@@ -65,9 +65,15 @@ foreach ($rows as $row) {
             <a href="?page=cost-comparison">清单成本对比</a>。
         </p>
     </div>
+    <form method="post" action="" class="inline-form toolbar-export">
+        <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+        <input type="hidden" name="action" value="material.cost_comparison.discipline.export">
+        <input type="hidden" name="discipline" value="<?= $escape($currentCode) ?>">
+        <button class="button button-secondary" type="submit">导出 Excel</button>
+    </form>
 </section>
 
-<section class="panel">
+<section class="panel" data-cmp-panel>
     <nav class="costcmp-tabs" aria-label="切换专业">
         <?php foreach ($groups as $tab): ?>
             <a class="costcmp-tab<?= $tab['code'] === $currentCode ? ' is-active' : '' ?>"
@@ -110,10 +116,11 @@ foreach ($rows as $row) {
         </div>
     </div>
 
-    <div class="costcmp-legend">
-        <span><i class="is-boq" aria-hidden="true"></i>清单合价（清单量×综合单价）</span>
-        <span><i class="is-measured" aria-hidden="true"></i>测算成本（BOM单价×测算量）</span>
-        <span><i class="is-actual" aria-hidden="true"></i>实际净额</span>
+    <div class="costcmp-legend" data-cmp-legend>
+        <button type="button" data-series="boq" aria-pressed="true"><i class="is-boq" aria-hidden="true"></i>清单合价（清单量×综合单价）</button>
+        <button type="button" data-series="measured" aria-pressed="true"><i class="is-measured" aria-hidden="true"></i>测算成本（BOM单价×测算量）</button>
+        <button type="button" data-series="actual" aria-pressed="true"><i class="is-actual" aria-hidden="true"></i>实际净额</button>
+        <span class="is-hint">点图例可暂时划掉该系列，再点恢复</span>
     </div>
 
     <?php if ($rows === []): ?>
@@ -124,9 +131,42 @@ foreach ($rows as $row) {
         <?php
         // 一行一个材料：左侧单行材料名，右侧三根金额条（清单合价 / 测算成本 / 实际净额）共用一根比例尺；
         // 顶部画金额刻度 + 网格线，条尾标金额，行高压到 30，41 个材料也只是一屏半。
-        $labelW = 232.0;
-        $areaW = 640.0;
-        $padR = 98.0;   // 右侧只留条尾金额，整图 970 宽，一屏放得下不用横向滚
+        // 标签列按本页最长材料名实测宽度收缩（10.5px 粗体：中文按 1 字宽、西文按 0.56 字宽估），
+        // 省下来的宽度全部补给柱区；总宽仍是 970，窄窗口的兜底横向滚动不变。
+        $labelFont = 10.5;
+        $measureText = static function (string $text) use ($labelFont): float {
+            $width = 0.0;
+            $length = mb_strlen($text, 'UTF-8');
+            for ($i = 0; $i < $length; $i++) {
+                $char = mb_substr($text, $i, 1, 'UTF-8');
+                $width += strlen($char) > 1 ? $labelFont : $labelFont * 0.56;
+            }
+
+            return $width;
+        };
+        $longestLabelW = 0.0;
+        foreach ($rows as $row) {
+            $longestLabelW = max($longestLabelW, $measureText((string) $row['material_name']));
+        }
+        $labelW = min(210.0, max(84.0, ceil($longestLabelW) + 14.0));
+        $padR = 98.0;   // 右侧只留条尾金额
+        $areaW = 970.0 - $labelW - $padR;
+        // 只有超过标签列宽度才截断，截断点按实测宽度定（右侧留 14 贴基线）。
+        $trimLabel = static function (string $name) use ($measureText, $labelW): string {
+            $limit = $labelW - 14.0;
+            if ($measureText($name) <= $limit) {
+                return $name;
+            }
+            $out = '';
+            foreach (mb_str_split($name, 1, 'UTF-8') as $char) {
+                if ($measureText($out . $char . '…') > $limit) {
+                    break;
+                }
+                $out .= $char;
+            }
+
+            return $out . '…';
+        };
         $topAxis = 22.0;
         $rowH = 34.0;
         $barH = 6.0;
@@ -155,7 +195,7 @@ foreach ($rows as $row) {
         };
         $ticks = [0.0, 0.25, 0.5, 0.75, 1.0];
         ?>
-        <div class="costcmp-three costcmp-three--single">
+        <div class="costcmp-three costcmp-three--single" data-cmp-chart>
             <div class="costcmp-three__scroll">
                 <svg viewBox="0 0 <?= $fmt($chartW) ?> <?= $fmt($chartH) ?>"
                      role="img" aria-label="<?= $escape($groupName . ' 每个材料的清单合价、测算成本与实际净额横向对比图') ?>">
@@ -173,12 +213,12 @@ foreach ($rows as $row) {
                         <?php
                         $rowTop = $topAxis + $index * $rowH;
                         $name = (string) $row['material_name'];
-                        $label = mb_strlen($name, 'UTF-8') > 20 ? mb_substr($name, 0, 20, 'UTF-8') . '…' : $name;
+                        $label = $trimLabel($name);
                         // 缺值只画 26 宽的虚线短柱、不写文字：三行同款小字会把整张图糊掉，具体状态看下方明细表。
                         $bars = [
-                            ['key' => 'boq_amount', 'class' => 'cmp-bar-boq'],
-                            ['key' => 'measured_amount', 'class' => 'cmp-bar-measured'],
-                            ['key' => 'actual_amount', 'class' => 'cmp-bar-actual'],
+                            ['key' => 'boq_amount', 'class' => 'cmp-bar-boq', 'series' => 'boq'],
+                            ['key' => 'measured_amount', 'class' => 'cmp-bar-measured', 'series' => 'measured'],
+                            ['key' => 'actual_amount', 'class' => 'cmp-bar-actual', 'series' => 'actual'],
                         ];
                         ?>
                         <text class="cmp-label" x="<?= $fmt($labelW - 10) ?>" y="<?= $fmt($rowTop + $rowH / 2 + 3.6) ?>"
@@ -194,12 +234,14 @@ foreach ($rows as $row) {
                             }
                             $width = $barWidth($value);
                             ?>
-                            <rect class="<?= $escape($bar['class']) ?>" x="<?= $fmt($labelW) ?>" y="<?= $fmt($barY) ?>"
-                                  width="<?= $fmt($width) ?>" height="<?= $fmt($barH) ?>" rx="2" />
-                            <text class="cmp-value"
-                                  x="<?= $fmt($labelW + $width + 6) ?>"
-                                  y="<?= $fmt($barY + $barH / 2 + 3.1) ?>"
-                                  text-anchor="start"><?= $escape($compactAmount((float) $value)) ?></text>
+                            <g data-series="<?= $escape($bar['series']) ?>">
+                                <rect class="<?= $escape($bar['class']) ?>" x="<?= $fmt($labelW) ?>" y="<?= $fmt($barY) ?>"
+                                      width="<?= $fmt($width) ?>" height="<?= $fmt($barH) ?>" rx="2" />
+                                <text class="cmp-value"
+                                      x="<?= $fmt($labelW + $width + 6) ?>"
+                                      y="<?= $fmt($barY + $barH / 2 + 3.1) ?>"
+                                      text-anchor="start"><?= $escape($compactAmount((float) $value)) ?></text>
+                            </g>
                         <?php endforeach; ?>
 
                     <?php endforeach; ?>
@@ -284,4 +326,5 @@ foreach ($rows as $row) {
 <?php
 $content = ob_get_clean();
 $pageStyles = [['module' => 'material.management', 'file' => 'cost-comparison.css', 'version' => $moduleAssetVersions['cost-comparison.css'] ?? '0']];
+$pageScripts = [['module' => 'material.management', 'file' => 'cost-comparison.js', 'version' => $moduleAssetVersions['cost-comparison.js'] ?? '0']];
 require dirname(__DIR__, 3) . '/views/layout.php';

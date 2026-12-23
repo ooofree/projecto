@@ -280,6 +280,8 @@ costComparisonCheck(str_contains($decorHtml, '石膏板吊顶'), '专业页明�
 costComparisonCheck(!str_contains($decorHtml, '灯具'), '专业页不应混入别的专业材料');
 costComparisonCheck(str_contains($decorHtml, 'is-active'), '当前专业 tab 应高亮');
 costComparisonCheck(str_contains($decorHtml, '?page=cost-comparison-discipline&amp;discipline=elec'), '专业页应能切到别的专业');
+costComparisonCheck(str_contains($decorHtml, 'material.cost_comparison.discipline.export'), '专业页应有导出 Excel 按钮（提交给单专业导出动作）');
+costComparisonCheck(str_contains($decorHtml, 'viewBox="0 0 970 '), '专业页图总宽应固定 970，标签列自适应只挪内部宽度');
 $elecHtml = $renderDiscipline($elecPage, ['project_id' => 1, 'project_name' => '测试项目']);
 costComparisonCheck(str_contains($elecHtml, '灯具'), '电气页应含灯具');
 costComparisonCheck(str_contains($elecHtml, '未测算量'), '电气页 m3 没录测算量，图上应标未测算量');
@@ -314,6 +316,18 @@ costComparisonCheck($m2Row[8] === '未组价' && $m2Row[9] === 1500.0, '没有�
 $emptySheets = $service->exportSheets(2, '空项目');
 costComparisonCheck($emptySheets[1]['rows'] === [], '空项目材料表应为空');
 costComparisonCheck($emptySheets[2]['rows'] === [], '空项目柱状图数据应为空');
+
+// 单专业导出：只有一张表、只含本专业材料，列与页面明细表同序，合计行在最后。
+$disciplineSheets = $service->disciplineExportSheets(1, '测试项目', 'decor');
+costComparisonCheck(count($disciplineSheets) === 1, '单专业导出应只有一张工作表');
+costComparisonCheck($disciplineSheets[0]['name'] === '装饰三价对比', '单专业表名应带专业名');
+costComparisonCheck($disciplineSheets[0]['headers'][1] === '材料' && $disciplineSheets[0]['headers'][10] === '清单-测算', '单专业表列头应与页面明细表一致');
+$disciplineCodes = array_column($disciplineSheets[0]['rows'], 0);
+costComparisonCheck(in_array('M-001', $disciplineCodes, true), '单专业表应含本专业材料');
+costComparisonCheck(!in_array('M-003', $disciplineCodes, true), '单专业表不应混入别的专业材料');
+$disciplineTotal = $disciplineSheets[0]['rows'][count($disciplineSheets[0]['rows']) - 1];
+costComparisonCheck($disciplineTotal[0] === '合计', '单专业表最后一行应是合计');
+costComparisonCheck(($disciplineSheets[0]['options']['highlightRows'] ?? []) === [7 + count($disciplineCodes) - 1], '单专业表应高亮合计行');
 
 // 差额着色：导出侧只给差额列加绿/红字，合计行沿用底色但字色跟着方向走。
 costComparisonCheck(($sheets[0]['options']['accentCells']['G7'] ?? null) === 'up', '清单与测算表：装饰差额为正应标绿');

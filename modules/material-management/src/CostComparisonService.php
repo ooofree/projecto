@@ -681,6 +681,115 @@ final class CostComparisonService
     }
 
     /**
+     * 单专业三价对比导出：一张表，列与页面「XX · 三价明细」同序同口径，只含该专业的材料。
+     * 缺值写文字占位（未组价 / 未测算量 / 未接入 / 未归集），合计行高亮，差额正绿负红。
+     *
+     * @return list<array{name: string, headers: array<int,string>, rows: array<int,array<int,mixed>>, options: array<string,mixed>}>
+     */
+    public function disciplineExportSheets(int $projectId, string $projectName, string $code): array
+    {
+        $three = $this->threePriceDiscipline($projectId, $code);
+        $group = $three['group'] ?? null;
+        $groupName = (string) ($group['name'] ?? '专业');
+        $actualConnected = (bool) $three['actual_connected'];
+        $printedAt = '导出时间: ' . (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Shanghai')))->format('Y-m-d H:i:s') . '（CST）';
+
+        $rows = [];
+        $accents = [];
+        $totalBoq = 0.0;
+        $totalMeasured = 0.0;
+        $totalMeasuredBoq = 0.0;
+        $totalActual = 0.0;
+        $measuredItems = 0;
+        $collectedItems = 0;
+        foreach ($three['rows'] as $row) {
+            $totalBoq += (float) ($row['boq_amount'] ?? 0.0);
+            if ($row['measured_amount'] !== null) {
+                $measuredItems++;
+                $totalMeasured += (float) $row['measured_amount'];
+                $totalMeasuredBoq += (float) ($row['boq_amount'] ?? 0.0);
+            }
+            if ($row['status'] === 'collected') {
+                $collectedItems++;
+                $totalActual += (float) ($row['actual_amount'] ?? 0.0);
+            }
+            $rows[] = [
+                (string) $row['material_code'],
+                (string) $row['material_name'],
+                (string) $row['unit'],
+                $this->roundQty($row['boq_qty']),
+                $row['boq_unit_price'] === null ? '未知' : $this->roundMoney($row['boq_unit_price']),
+                $this->roundMoney($row['boq_amount'] ?? 0.0),
+                $row['est_qty'] === null ? '未录入' : $this->roundQty($row['est_qty']),
+                $row['measured_unit_cost'] === null ? '未组价' : $this->roundMoney($row['measured_unit_cost']),
+                $row['measured_amount'] === null
+                    ? ($row['measured_unit_cost'] === null ? '未组价' : '未测算量')
+                    : $this->roundMoney($row['measured_amount']),
+                $row['actual_amount'] === null
+                    ? ($actualConnected ? '未归集' : '未接入')
+                    : $this->roundMoney($row['actual_amount']),
+                $row['diff_cost'] === null ? '—' : $this->roundMoney($row['diff_cost']),
+                $row['diff_actual'] === null
+                    ? ($actualConnected ? '未归集' : '未接入')
+                    : $this->roundMoney($row['diff_actual']),
+            ];
+            $rowNumber = 7 + count($rows) - 1;
+            if (($accent = $this->accentFor($row['diff_cost'] ?? null)) !== null) {
+                $accents['K' . $rowNumber] = $accent;
+            }
+            if (($accent = $this->accentFor($row['diff_actual'] ?? null)) !== null) {
+                $accents['L' . $rowNumber] = $accent;
+            }
+        }
+
+        $dataCount = count($rows);
+        $highlightRows = [];
+        if ($dataCount > 0) {
+            $totalDiffCost = $measuredItems > 0 ? $this->roundMoney($totalMeasuredBoq - $totalMeasured) : '—';
+            $totalDiffActual = $actualConnected && $collectedItems > 0 ? $this->roundMoney($totalBoq - $totalActual) : ($actualConnected ? '未归集' : '未接入');
+            $rows[] = [
+                '合计',
+                (string) $dataCount . ' 个材料',
+                '',
+                '',
+                '',
+                $this->roundMoney($totalBoq),
+                '',
+                '',
+                $measuredItems > 0 ? $this->roundMoney($totalMeasured) : '未测算',
+                $actualConnected ? $this->roundMoney($totalActual) : '未接入',
+                $totalDiffCost,
+                $totalDiffActual,
+            ];
+            $totalRow = 7 + $dataCount;
+            $highlightRows[] = $totalRow;
+            if (is_float($totalDiffCost) && ($accent = $this->accentFor($totalDiffCost)) !== null) {
+                $accents['K' . $totalRow] = $accent;
+            }
+            if (is_float($totalDiffActual) && ($accent = $this->accentFor($totalDiffActual)) !== null) {
+                $accents['L' . $totalRow] = $accent;
+            }
+        }
+
+        return [[
+            'name' => $groupName . '三价对比',
+            'headers' => ['材料编码', '材料', '单位', '清单量', '清单单价', '清单合价', '测算量', 'BOM单价', '测算成本', '实际净额', '清单-测算', '清单-实际'],
+            'rows' => $rows,
+            'options' => [
+                'title' => $groupName . ' · 三价对比 · ' . $projectName,
+                'meta' => [
+                    $printedAt,
+                    '范围: ' . $groupName . ' · ' . $dataCount . ' 个材料（只含本专业已挂材料的清单项）',
+                    '口径: 清单合价＝清单量×甲方综合单价（不含税）；测算成本＝BOM单价×测算量；实际净额＝实际费用记录净额；差额正绿负红，缺值写未组价/未测算量/未接入',
+                ],
+                'fixedWidths' => [0 => 16.0, 1 => 32.0, 2 => 8.0, 3 => 12.0, 4 => 12.0, 5 => 14.0, 6 => 10.0, 7 => 12.0, 8 => 14.0, 9 => 14.0, 10 => 14.0, 11 => 14.0],
+                'highlightRows' => $highlightRows,
+                'accentCells' => $accents,
+            ],
+        ]];
+    }
+
+    /**
      * 第四张表：按材料的三价对比（清单单价 / 测算单价 / 实际单价），与页面第四节同源。
      *
      * @return array{name: string, headers: array<int,string>, rows: array<int,array<int,mixed>>, options: array<string,mixed>}

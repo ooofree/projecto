@@ -86,10 +86,48 @@
     font-size: .6875rem;
 }
 
-.costcmp-legend span {
+.costcmp-legend span,
+.costcmp-legend button {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+}
+
+/* 图例当开关用（2026-12-23）：点一下把该系列从图里划掉，再点恢复。
+   划掉的状态靠 aria-pressed=false + 删除线表达，隐藏规则见文件末尾 [data-cmp-chart][data-off]。 */
+.costcmp-legend button {
+    margin: 0;
+    padding: 2px 8px 2px 5px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.costcmp-legend button:hover {
+    border-color: var(--border);
+    background: var(--surface-2, #f0f2f5);
+}
+
+.costcmp-legend button:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 1px;
+}
+
+.costcmp-legend button[aria-pressed="false"] {
+    color: var(--text-quaternary, #9aa3b2);
+    text-decoration: line-through;
+}
+
+.costcmp-legend button[aria-pressed="false"] i {
+    opacity: .25;
+}
+
+/* 不是系列的说明项（比如「未归集不按 0 计」）保持静态文字。 */
+.costcmp-legend .is-hint {
+    color: var(--text-quaternary, #9aa3b2);
 }
 
 .costcmp-legend i {
@@ -524,3 +562,12 @@ body.theme-dark {
         font-size: 1.1rem;
     }
 }
+
+/* 图例关掉的系列：只隐藏该系列的柱和条尾/占位文字，刻度轴、材料名、其他系列都不动。 */
+[data-cmp-chart][data-off~="boq"] [data-series="boq"],
+[data-cmp-chart][data-off~="measured"] [data-series="measured"],
+[data-cmp-chart][data-off~="actual"] [data-series="actual"],
+[data-cmp-chart][data-off~="income"] [data-series="income"] {
+    display: none;
+}
+
