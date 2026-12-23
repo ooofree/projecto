@@ -732,6 +732,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'filters' => $filters,
             'moduleAssetVersions' => [
                 'cost-comparison.css' => $this->context->assetVersion('material.management', 'cost-comparison.css'),
+                'cost-comparison.js' => $this->context->assetVersion('material.management', 'cost-comparison.js'),
             ],
             'nav' => $this->nav(),
         ]);
@@ -760,6 +761,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'discipline' => $group === null ? '' : (string) $group['code'],
             'moduleAssetVersions' => [
                 'cost-comparison.css' => $this->context->assetVersion('material.management', 'cost-comparison.css'),
+                'cost-comparison.js' => $this->context->assetVersion('material.management', 'cost-comparison.js'),
             ],
             'nav' => $this->nav(),
         ]);

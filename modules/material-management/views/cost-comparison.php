@@ -142,11 +142,11 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
     </div>
 </section>
 
-<section class="panel">
+<section class="panel" data-cmp-panel>
     <div class="panel-heading">
         <div>
             <h2>一、清单与测算成本</h2>
-            <span class="muted">按专业汇总；测算成本＝BOM 单价×测算量，差额＝已测算清单合价 − 测算成本，只覆盖已测算部分</span>
+            <span class="muted">按专业一行两根柱，清单合价与测算成本共用一根金额轴；测算成本＝BOM 单价×测算量，差额只覆盖已测算部分</span>
         </div>
     </div>
     <form method="get" class="toolbar" role="search" aria-label="筛选清单成本对比">
@@ -170,6 +170,42 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
     <?php if ($disciplineRows === []): ?>
         <p class="empty-state">当前项目还没有招标清单，先到<a href="?page=tender-list">招标清单</a>导入或录入。</p>
     <?php else: ?>
+        <?php
+        // 第一节的图：一个专业一行，清单合价与测算成本两根柱；没组价 / 没录测算量的专业画虚线占位，不按 0 计。
+        $disciplineChartRows = [];
+        foreach ($tableBuckets as $row) {
+            $rowItems = (int) $row['items'];
+            $rowPriced = (int) $row['priced_items'];
+            $rowMeasured = $rowPriced > 0 && (float) $row['measured'] > 0;
+            if ($rowMeasured) {
+                $measuredCell = (float) $row['measured'];
+            } else {
+                $measuredCell = $rowItems === 0 ? '无清单项' : ($rowPriced === 0 ? '未组价' : '未测算量');
+            }
+            $disciplineChartRows[] = [
+                'label' => (string) $row['name'],
+                'values' => [
+                    'income' => (float) $row['income'],
+                    'measured' => $measuredCell,
+                ],
+            ];
+        }
+        $barsSeries = [
+            ['key' => 'income', 'label' => '清单合价（不含税）', 'swatch' => 'is-income', 'bar' => 'cmp-bar-income', 'empty' => '无清单'],
+            ['key' => 'measured', 'label' => '测算成本（BOM×测算量）', 'swatch' => 'is-measured', 'bar' => 'cmp-bar-measured', 'empty' => '未测算量'],
+        ];
+        $barsRows = $disciplineChartRows;
+        $barsAria = '各专业清单合价与测算成本横向对比柱状图';
+        $barsHint = '虚线是缺值占位（未组价 / 未测算量），不按 0 计 · 点图例可暂时划掉该系列';
+        $barsNote = '两根柱都是金额（不含税）：清单合价是全量清单，测算成本只覆盖已组价且录了测算量的那几项，'
+            . '所以测算柱短不等于成本低，覆盖率看下方明细表；差额（已测算清单合价 − 测算成本）只比已测算部分，含量差。';
+        ?>
+        <div class="costcmp-chart" data-cmp-chart>
+            <?php require __DIR__ . '/_costcmp-bars.php'; ?>
+        </div>
+
+        <details class="costcmp-detail">
+            <summary>按专业明细表（项数、覆盖率、未组价 / 未测算量 / 未挂材料）</summary>
         <div class="table-scroll">
             <table class="data-table costcmp-table">
                 <thead>
@@ -223,6 +259,7 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
                 </tfoot>
             </table>
         </div>
+        </details>
 
         <details class="costcmp-detail">
             <summary>已测算清单项明细（<?= count($pricedItems) ?> 项）</summary>
@@ -319,11 +356,11 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
     <?php endif; ?>
 </section>
 
-<section class="panel">
+<section class="panel" data-cmp-panel>
     <div class="panel-heading">
         <div>
             <h2>二、测算成本与实际成本</h2>
-            <span class="muted">对比单元是材料；测算成本＝BOM 单价×测算量，实际成本＝该材料的费用净额</span>
+            <span class="muted">作为对比单元的是材料，一个材料一行两根柱；测算成本＝BOM 单价×测算量，实际成本＝该材料的费用净额</span>
         </div>
     </div>
     <?php
@@ -345,6 +382,40 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
     <?php if ($materials === []): ?>
         <p class="empty-state">还没有可对比的材料：先给清单项挂父材料并完成组价，或登记实际费用。</p>
     <?php else: ?>
+        <?php
+        // 第二节的图：一个材料一行，测算成本与实际净额两根柱；实际未接入时全部画虚线占位。
+        $materialChartRows = [];
+        foreach ($materials as $row) {
+            if ($row['target_cost'] !== null) {
+                $targetCell = (float) $row['target_cost'];
+            } else {
+                $targetCell = $row['unit_cost'] === null ? '未组价' : '未测算量';
+            }
+            $materialChartRows[] = [
+                'label' => (string) $row['material_name'],
+                'values' => [
+                    'measured' => $targetCell,
+                    'actual' => $row['actual_cost'] !== null ? (float) $row['actual_cost'] : '未归集',
+                ],
+            ];
+        }
+        $barsSeries = [
+            ['key' => 'measured', 'label' => '测算成本（BOM×测算量）', 'swatch' => 'is-measured', 'bar' => 'cmp-bar-measured', 'empty' => '未测算量'],
+            ['key' => 'actual', 'label' => '实际成本（净额）', 'swatch' => 'is-actual', 'bar' => 'cmp-bar-actual', 'empty' => '未归集'],
+        ];
+        $barsRows = $materialChartRows;
+        $barsAria = '各材料测算成本与实际成本横向对比柱状图';
+        $barsHint = '未归集 / 未测算量画虚线占位，不按 0 计 · 点图例可暂时划掉该系列';
+        $barsNote = $actualConnected
+            ? '两根柱都是金额：测算成本按 BOM 单价×测算量，实际成本取该材料的费用记录净额；量差与 BOM 单价见下方明细表。'
+            : '本项目还没有实际费用记录，实际成本全部是「未归集」虚线占位；等实际费用登记后，这里自动变成真实柱子（不按 0 计）。';
+        ?>
+        <div class="costcmp-chart" data-cmp-chart>
+            <?php require __DIR__ . '/_costcmp-bars.php'; ?>
+        </div>
+
+        <details class="costcmp-detail">
+            <summary>材料明细表（清单量、测算量、量差、BOM 单价、状态）</summary>
         <div class="table-scroll">
             <table class="data-table costcmp-table costcmp-table--materials">
                 <thead>
@@ -403,27 +474,28 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
                 </tfoot>
             </table>
         </div>
+        </details>
     <?php endif; ?>
 </section>
 
-<section class="panel">
+<section class="panel" data-cmp-panel>
     <div class="panel-heading">
         <div>
             <h2>三、清单与实际成本对比（横向柱状图）</h2>
             <span class="muted">一个专业一行，清单收入与实际成本共用一根比例尺；顶部刻度是金额轴（万元，不足一万显示元），条尾标金额</span>
         </div>
     </div>
-    <div class="costcmp-chart">
+    <div class="costcmp-chart" data-cmp-chart>
         <?php
         $chartMax = 0.0;
         foreach ($chartRows as $row) {
             $chartMax = max($chartMax, (float) $row['income'], (float) ($row['actual'] ?? 0.0));
         }
         ?>
-        <div class="costcmp-legend">
-            <span><i class="is-income" aria-hidden="true"></i>清单收入（不含税）</span>
-            <span><i class="is-actual" aria-hidden="true"></i>实际成本（净额）</span>
-            <span><i class="is-empty" aria-hidden="true"></i>未归集（不按 0 计）</span>
+        <div class="costcmp-legend" data-cmp-legend>
+            <button type="button" data-series="income" aria-pressed="true"><i class="is-income" aria-hidden="true"></i>清单收入（不含税）</button>
+            <button type="button" data-series="actual" aria-pressed="true"><i class="is-actual" aria-hidden="true"></i>实际成本（净额）</button>
+            <span class="is-hint"><i class="is-empty" aria-hidden="true"></i>未归集（不按 0 计）· 点图例可暂时划掉该系列</span>
         </div>
         <?php if ($chartRows === [] || $chartMax <= 0): ?>
             <p class="empty-state">没有可画的金额：清单收入与实际成本都为空。</p>
@@ -437,14 +509,38 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
             $rowH = 54.0;      // 一行（两根条）的高度
             $barH = 13.0;
             $barGap = 6.0;
+            $barTop = ($rowH - ($barH * 2 + $barGap)) / 2;   // 两根条在行内垂直居中
             $chartW = $labelW + $areaW + $padR;
             $chartH = $topAxis + count($chartRows) * $rowH + 10.0;
             $scale = static fn (?float $value): float => $value === null ? 0.0 : max(0.0, min($areaW, $value / $chartMax * $areaW));
             $ticks = [0.0, 0.25, 0.5, 0.75, 1.0];
+            // 同专业页：关掉一个系列后由前台按可见系列数重算行高与图高，不留空档。
+            $layout = [
+                'labelW' => $labelW,
+                'topAxis' => $topAxis,
+                'rowH' => $rowH,
+                'barH' => $barH,
+                'gap' => $barGap,
+                'barTop' => $barTop,
+                'minRowH' => 26,
+                'rows' => count($chartRows),
+                'labelDy' => 4,
+                'valueDy' => 3.7,
+                'bottomPad' => 10,
+                'gridTop' => 8,
+                'gridBottom' => 6,
+                'areaW' => $areaW,
+                'max' => $chartMax,
+                'valueGap' => 8,
+                'insideAt' => $areaW - 80,
+                'insideGap' => 8,
+                'tickMode' => 'yuan',
+            ];
             ?>
             <div class="costcmp-chart-scroll">
                 <svg viewBox="0 0 <?= $fmt($chartW) ?> <?= $fmt($chartH) ?>"
-                     role="img" aria-label="各专业清单收入与实际成本横向对比柱状图">
+                     role="img" aria-label="各专业清单收入与实际成本横向对比柱状图"
+                     data-cmp-layout="<?= $escape(json_encode($layout, JSON_UNESCAPED_UNICODE)) ?>">
                     <?php foreach ($ticks as $tick): ?>
                         <?php
                         $tickX = $labelW + $areaW * $tick;
@@ -452,44 +548,53 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
                         ?>
                         <line class="cmp-grid<?= $tick <= 0.0 ? ' cmp-grid--base' : '' ?>" x1="<?= $fmt($tickX) ?>" y1="<?= $fmt($topAxis - 8) ?>"
                               x2="<?= $fmt($tickX) ?>" y2="<?= $fmt($chartH - 6) ?>" />
-                        <text class="cmp-axis" x="<?= $fmt($tickX) ?>" y="<?= $fmt($topAxis - 12) ?>" text-anchor="<?= $anchor ?>"><?= $escape($axisMoney($chartMax * $tick)) ?></text>
+                        <text class="cmp-axis" x="<?= $fmt($tickX) ?>" y="<?= $fmt($topAxis - 12) ?>" text-anchor="<?= $anchor ?>"
+                              data-tick="<?= $escape((string) round($tick, 4)) ?>"><?= $escape($axisMoney($chartMax * $tick)) ?></text>
                     <?php endforeach; ?>
 
                     <?php foreach ($chartRows as $index => $row): ?>
                         <?php
                         $rowTop = $topAxis + $index * $rowH;
                         $incomeW = $scale((float) $row['income']);
-                        $barY = $rowTop + $rowH / 2 - ($barH * 2 + $barGap) / 2;
-                        $actualY = $barY + $barH + $barGap;
-                        $baseLine = $rowTop + $rowH / 2 + 4;
                         ?>
-                        <text class="cmp-label" x="<?= $fmt($labelW - 10) ?>" y="<?= $fmt($baseLine) ?>"
-                              text-anchor="end"><?= $escape($row['label']) ?></text>
+                        <g class="cmp-row" transform="translate(0 <?= $fmt($rowTop) ?>)">
+                            <text class="cmp-label" x="<?= $fmt($labelW - 10) ?>" y="<?= $fmt($rowH / 2 + 4) ?>"
+                                  text-anchor="end"><?= $escape($row['label']) ?></text>
 
-                        <?php if ($incomeW > 0.0): ?>
-                            <rect class="cmp-bar-income" x="<?= $fmt($labelW) ?>" y="<?= $fmt($barY) ?>"
-                                  width="<?= $fmt($incomeW) ?>" height="<?= $fmt($barH) ?>" rx="3" />
-                            <?php $incomeIn = $incomeW > $areaW - 80; ?>
-                            <text class="cmp-value<?= $incomeIn ? ' cmp-value--in' : '' ?>"
-                                  x="<?= $fmt($incomeIn ? $labelW + $incomeW - 8 : $labelW + $incomeW + 8) ?>"
-                                  y="<?= $fmt($barY + $barH / 2 + 3.7) ?>"
-                                  text-anchor="<?= $incomeIn ? 'end' : 'start' ?>"><?= $escape($axisMoney((float) $row['income'])) ?></text>
-                        <?php endif; ?>
+                            <?php if ($incomeW > 0.0): ?>
+                                <g data-series="income" transform="translate(0 <?= $fmt($barTop) ?>)"
+                                   data-v="<?= $escape((string) round((float) $row['income'], 2)) ?>">
+                                    <rect class="cmp-bar-income" x="<?= $fmt($labelW) ?>" y="0"
+                                          width="<?= $fmt($incomeW) ?>" height="<?= $fmt($barH) ?>" rx="3" />
+                                    <?php $incomeIn = $incomeW > $areaW - 80; ?>
+                                    <text class="cmp-value<?= $incomeIn ? ' cmp-value--in' : '' ?>"
+                                          x="<?= $fmt($incomeIn ? $labelW + $incomeW - 8 : $labelW + $incomeW + 8) ?>"
+                                          y="<?= $fmt($barH / 2 + 3.7) ?>"
+                                          text-anchor="<?= $incomeIn ? 'end' : 'start' ?>"><?= $escape($axisMoney((float) $row['income'])) ?></text>
+                                </g>
+                            <?php endif; ?>
 
-                        <?php if ($row['actual'] === null): ?>
-                            <rect class="cmp-empty" x="<?= $fmt($labelW) ?>" y="<?= $fmt($actualY) ?>"
-                                  width="96" height="<?= $fmt($barH) ?>" rx="3" />
-                            <text class="cmp-empty-text" x="<?= $fmt($labelW + 8) ?>" y="<?= $fmt($actualY + $barH / 2 + 3.6) ?>">未归集</text>
-                        <?php else: ?>
-                            <?php $actualW = $scale((float) $row['actual']); ?>
-                            <rect class="cmp-bar-actual" x="<?= $fmt($labelW) ?>" y="<?= $fmt($actualY) ?>"
-                                  width="<?= $fmt(max(0.0, $actualW)) ?>" height="<?= $fmt($barH) ?>" rx="3" />
-                            <?php $actualIn = $actualW > $areaW - 80; ?>
-                            <text class="cmp-value<?= $actualIn ? ' cmp-value--in' : '' ?>"
-                                  x="<?= $fmt($actualIn ? $labelW + $actualW - 8 : $labelW + $actualW + 8) ?>"
-                                  y="<?= $fmt($actualY + $barH / 2 + 3.7) ?>"
-                                  text-anchor="<?= $actualIn ? 'end' : 'start' ?>"><?= $escape($axisMoney((float) $row['actual'])) ?></text>
-                        <?php endif; ?>
+                            <?php $actualY = $barTop + $barH + $barGap; ?>
+                            <?php if ($row['actual'] === null): ?>
+                                <g data-series="actual" transform="translate(0 <?= $fmt($actualY) ?>)">
+                                    <rect class="cmp-empty" x="<?= $fmt($labelW) ?>" y="0"
+                                          width="96" height="<?= $fmt($barH) ?>" rx="3" />
+                                    <text class="cmp-empty-text" x="<?= $fmt($labelW + 8) ?>" y="<?= $fmt($barH / 2 + 3.6) ?>">未归集</text>
+                                </g>
+                            <?php else: ?>
+                                <?php $actualW = $scale((float) $row['actual']); ?>
+                                <g data-series="actual" transform="translate(0 <?= $fmt($actualY) ?>)"
+                                   data-v="<?= $escape((string) round((float) $row['actual'], 2)) ?>">
+                                    <rect class="cmp-bar-actual" x="<?= $fmt($labelW) ?>" y="0"
+                                          width="<?= $fmt(max(0.0, $actualW)) ?>" height="<?= $fmt($barH) ?>" rx="3" />
+                                    <?php $actualIn = $actualW > $areaW - 80; ?>
+                                    <text class="cmp-value<?= $actualIn ? ' cmp-value--in' : '' ?>"
+                                          x="<?= $fmt($actualIn ? $labelW + $actualW - 8 : $labelW + $actualW + 8) ?>"
+                                          y="<?= $fmt($barH / 2 + 3.7) ?>"
+                                          text-anchor="<?= $actualIn ? 'end' : 'start' ?>"><?= $escape($axisMoney((float) $row['actual'])) ?></text>
+                                </g>
+                            <?php endif; ?>
+                        </g>
                     <?php endforeach; ?>
                 </svg>
             </div>
@@ -597,4 +702,5 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
 <?php
 $content = ob_get_clean();
 $pageStyles = [['module' => 'material.management', 'file' => 'cost-comparison.css', 'version' => $moduleAssetVersions['cost-comparison.css'] ?? '0']];
+$pageScripts = [['module' => 'material.management', 'file' => 'cost-comparison.js', 'version' => $moduleAssetVersions['cost-comparison.js'] ?? '0']];
 require dirname(__DIR__, 3) . '/views/layout.php';

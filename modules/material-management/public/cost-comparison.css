@@ -163,10 +163,38 @@
 
 .costcmp-chart .cmp-bar-income {
     fill: var(--brand);
+    fill-opacity: .6;
+    stroke: var(--brand);
+    stroke-opacity: .9;
+    stroke-width: 1;
 }
 
 .costcmp-chart .cmp-bar-actual {
     fill: var(--status-warning-text);
+    fill-opacity: .6;
+    stroke: var(--status-warning-text);
+    stroke-opacity: .9;
+    stroke-width: 1;
+}
+
+.costcmp-chart .cmp-bar-measured {
+    fill: var(--status-purple-text);
+    fill-opacity: .75;
+    stroke: var(--status-purple-text);
+    stroke-opacity: .9;
+    stroke-width: 1;
+}
+
+.costcmp-chart .cmp-row:hover .cmp-bar-income,
+.costcmp-chart .cmp-row:hover .cmp-bar-measured,
+.costcmp-chart .cmp-row:hover .cmp-bar-actual {
+    fill-opacity: .88;
+}
+
+body.theme-dark .costcmp-chart .cmp-bar-income,
+body.theme-dark .costcmp-chart .cmp-bar-measured,
+body.theme-dark .costcmp-chart .cmp-bar-actual {
+    fill-opacity: .8;
 }
 
 .costcmp-chart .cmp-empty {
@@ -194,7 +222,7 @@
     font-variant-numeric: tabular-nums;
 }
 .costcmp-chart .cmp-value--in {
-    fill: #ffffff;
+    fill: var(--text-primary);
 }
 .costcmp-chart-scroll {
     overflow-x: auto;
@@ -363,14 +391,38 @@ body.theme-dark {
 
 .costcmp-three .cmp-bar-boq {
     fill: var(--brand);
+    fill-opacity: .6;
+    stroke: var(--brand);
+    stroke-opacity: .9;
+    stroke-width: 1;
 }
 
 .costcmp-three .cmp-bar-measured {
     fill: var(--status-purple-text);
+    fill-opacity: .75;
+    stroke: var(--status-purple-text);
+    stroke-opacity: .9;
+    stroke-width: 1;
 }
 
 .costcmp-three .cmp-bar-actual {
     fill: var(--status-warning-text);
+    fill-opacity: .6;
+    stroke: var(--status-warning-text);
+    stroke-opacity: .9;
+    stroke-width: 1;
+}
+
+.costcmp-three .cmp-row:hover .cmp-bar-boq,
+.costcmp-three .cmp-row:hover .cmp-bar-measured,
+.costcmp-three .cmp-row:hover .cmp-bar-actual {
+    fill-opacity: .88;
+}
+
+body.theme-dark .costcmp-three .cmp-bar-boq,
+body.theme-dark .costcmp-three .cmp-bar-measured,
+body.theme-dark .costcmp-three .cmp-bar-actual {
+    fill-opacity: .8;
 }
 
 .costcmp-legend .is-boq {
@@ -563,11 +615,11 @@ body.theme-dark {
     }
 }
 
-/* 图例关掉的系列：只隐藏该系列的柱和条尾/占位文字，刻度轴、材料名、其他系列都不动。 */
-[data-cmp-chart][data-off~="boq"] [data-series="boq"],
-[data-cmp-chart][data-off~="measured"] [data-series="measured"],
-[data-cmp-chart][data-off~="actual"] [data-series="actual"],
-[data-cmp-chart][data-off~="income"] [data-series="income"] {
+/* 图例关掉的系列：只隐藏图里该系列的柱和条尾/占位文字，刻度轴、材料名、其他系列和图例按钮都不动。 */
+[data-cmp-chart][data-off~="boq"] svg [data-series="boq"],
+[data-cmp-chart][data-off~="measured"] svg [data-series="measured"],
+[data-cmp-chart][data-off~="actual"] svg [data-series="actual"],
+[data-cmp-chart][data-off~="income"] svg [data-series="income"] {
     display: none;
 }
 

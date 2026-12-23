@@ -168,10 +168,29 @@ foreach ($rows as $row) {
             return $out . '…';
         };
         $topAxis = 22.0;
-        $rowH = 34.0;
         $barH = 6.0;
-        $gapY = 5.5;
+        $gapY = 6.0;
         $barTop = 2.5;
+        // 行高按「整页真正有数的系列数」算：某个系列全页都没值（比如未接入的实际成本）就不给槽位，
+        // 否则每行下半截永远是空白，行高与柱距看着不配。前台关图例时用同一套公式重算。
+        $seriesDefs = [
+            'boq' => ['key' => 'boq_amount', 'class' => 'cmp-bar-boq'],
+            'measured' => ['key' => 'measured_amount', 'class' => 'cmp-bar-measured'],
+            'actual' => ['key' => 'actual_amount', 'class' => 'cmp-bar-actual'],
+        ];
+        $presentSeries = [];
+        foreach ($seriesDefs as $seriesKey => $seriesDef) {
+            foreach ($rows as $seriesRow) {
+                if ($seriesRow[$seriesDef['key']] !== null) {
+                    $presentSeries[] = $seriesKey;
+                    break;
+                }
+            }
+        }
+        $slotCount = max(1, count($presentSeries));
+        // 行高下限：材料名 10.5px，行与行之间要留出能分辨的空档，别让相邻两个材料贴在一起。
+        $minRowH = 26.0;
+        $rowH = max($minRowH, $barTop * 2 + $slotCount * $barH + ($slotCount - 1) * $gapY);
         $chartW = $labelW + $areaW + $padR;
         $chartH = $topAxis + $materialCount * $rowH + 10.0;
         $fmt = static fn (float $value): string => rtrim(rtrim(sprintf('%.1F', $value), '0'), '.');
@@ -194,8 +213,32 @@ foreach ($rows as $row) {
             return number_format($value, 0);
         };
         $ticks = [0.0, 0.25, 0.5, 0.75, 1.0];
+        // 布局参数交给前台：图例关掉某系列后由 cost-comparison.js 按「还剩几个可见系列」重算行高与图高，
+        // 只隐藏不重排会在每一行留下整块空白。
+        $layout = [
+            'labelW' => $labelW,
+            'topAxis' => $topAxis,
+            'rowH' => $rowH,
+            'barH' => $barH,
+            'gap' => $gapY,
+            'barTop' => $barTop,
+            'minRowH' => $minRowH,
+            'rows' => $materialCount,
+            'labelDy' => 3.6,
+            'valueDy' => 3.1,
+            'bottomPad' => 10,
+            'gridTop' => 6,
+            'gridBottom' => 4,
+            'areaW' => $areaW,
+            'max' => $maxAmount,
+            'valueGap' => 6,
+            'insideAt' => null,
+            'insideGap' => 0,
+            'tickMode' => 'plain',
+        ];
         ?>
-        <div class="costcmp-three costcmp-three--single" data-cmp-chart>
+        <div class="costcmp-three costcmp-three--single" data-cmp-chart
+             data-cmp-layout="<?= $escape(json_encode($layout, JSON_UNESCAPED_UNICODE)) ?>">
             <div class="costcmp-three__scroll">
                 <svg viewBox="0 0 <?= $fmt($chartW) ?> <?= $fmt($chartH) ?>"
                      role="img" aria-label="<?= $escape($groupName . ' 每个材料的清单合价、测算成本与实际净额横向对比图') ?>">
@@ -206,7 +249,8 @@ foreach ($rows as $row) {
                         ?>
                         <line class="cmp-grid<?= $tick <= 0.0 ? ' cmp-grid--base' : '' ?>" x1="<?= $fmt($tickX) ?>" y1="<?= $fmt($topAxis - 6) ?>"
                               x2="<?= $fmt($tickX) ?>" y2="<?= $fmt($chartH - 4) ?>" />
-                        <text class="cmp-axis" x="<?= $fmt($tickX) ?>" y="<?= $fmt($topAxis - 10) ?>" text-anchor="<?= $anchor ?>"><?= $escape($compactAmount($maxAmount * $tick)) ?></text>
+                        <text class="cmp-axis" x="<?= $fmt($tickX) ?>" y="<?= $fmt($topAxis - 10) ?>" text-anchor="<?= $anchor ?>"
+                              data-tick="<?= $escape((string) round($tick, 4)) ?>"><?= $escape($compactAmount($maxAmount * $tick)) ?></text>
                     <?php endforeach; ?>
 
                     <?php foreach ($rows as $index => $row): ?>
@@ -214,41 +258,43 @@ foreach ($rows as $row) {
                         $rowTop = $topAxis + $index * $rowH;
                         $name = (string) $row['material_name'];
                         $label = $trimLabel($name);
-                        // 缺值只画 26 宽的虚线短柱、不写文字：三行同款小字会把整张图糊掉，具体状态看下方明细表。
-                        $bars = [
-                            ['key' => 'boq_amount', 'class' => 'cmp-bar-boq', 'series' => 'boq'],
-                            ['key' => 'measured_amount', 'class' => 'cmp-bar-measured', 'series' => 'measured'],
-                            ['key' => 'actual_amount', 'class' => 'cmp-bar-actual', 'series' => 'actual'],
-                        ];
-                        ?>
-                        <text class="cmp-label" x="<?= $fmt($labelW - 10) ?>" y="<?= $fmt($rowTop + $rowH / 2 + 3.6) ?>"
-                              text-anchor="end"><?= $escape($label) ?></text>
-                        <?php foreach ($bars as $barIndex => $bar): ?>
-                            <?php
-                            $barY = $rowTop + $barTop + $barIndex * ($barH + $gapY);
-                            $value = $row[$bar['key']];
-                            ?>
-                            <?php
-                            if ($value === null) {
+                        // 每行只画有值的柱，按顺序紧排后整叠在行内居中：缺值不占槽位（逐条状态看下方明细表）。
+                        $rowBars = [];
+                        foreach ($presentSeries as $seriesKey) {
+                            $seriesDef = $seriesDefs[$seriesKey];
+                            if ($row[$seriesDef['key']] === null) {
                                 continue;
                             }
-                            $width = $barWidth($value);
-                            ?>
-                            <g data-series="<?= $escape($bar['series']) ?>">
-                                <rect class="<?= $escape($bar['class']) ?>" x="<?= $fmt($labelW) ?>" y="<?= $fmt($barY) ?>"
-                                      width="<?= $fmt($width) ?>" height="<?= $fmt($barH) ?>" rx="2" />
-                                <text class="cmp-value"
-                                      x="<?= $fmt($labelW + $width + 6) ?>"
-                                      y="<?= $fmt($barY + $barH / 2 + 3.1) ?>"
-                                      text-anchor="start"><?= $escape($compactAmount((float) $value)) ?></text>
-                            </g>
-                        <?php endforeach; ?>
-
+                            $rowBars[] = ['key' => $seriesDef['key'], 'class' => $seriesDef['class'], 'series' => $seriesKey];
+                        }
+                        // 从行顶第一个槽位往下排，缺值的行不让柱上下错位（同一系列始终贴同一条水平线）。
+                        $stackTop = $barTop;
+                        ?>
+                        <g class="cmp-row" transform="translate(0 <?= $fmt($rowTop) ?>)">
+                            <text class="cmp-label" x="<?= $fmt($labelW - 10) ?>" y="<?= $fmt($rowH / 2 + 3.6) ?>"
+                                  text-anchor="end"><?= $escape($label) ?></text>
+                            <?php foreach ($rowBars as $barIndex => $bar): ?>
+                                <?php
+                                $barY = $stackTop + $barIndex * ($barH + $gapY);
+                                $value = $row[$bar['key']];
+                                $width = $barWidth($value);
+                                ?>
+                                <g data-series="<?= $escape($bar['series']) ?>" transform="translate(0 <?= $fmt($barY) ?>)"
+                                   data-v="<?= $escape((string) round((float) $value, 2)) ?>">
+                                    <rect class="<?= $escape($bar['class']) ?>" x="<?= $fmt($labelW) ?>" y="0"
+                                          width="<?= $fmt($width) ?>" height="<?= $fmt($barH) ?>" rx="2" />
+                                    <text class="cmp-value"
+                                          x="<?= $fmt($labelW + $width + 6) ?>"
+                                          y="<?= $fmt($barH / 2 + 3.1) ?>"
+                                          text-anchor="start"><?= $escape($compactAmount((float) $value)) ?></text>
+                                </g>
+                            <?php endforeach; ?>
+                        </g>
                     <?php endforeach; ?>
                 </svg>
             </div>
             <p class="costcmp-note">
-                柱长按该专业最大金额缩放（顶部是金额刻度）；三根柱都是金额（元），不做单价换算。只画有值的柱——测算缺值＝未组价 / 未测算量，实际缺值＝<?= $actualConnected ? '未归集' : '未接入' ?>，逐条状态在下方明细表里。
+                柱长按图上可见系列的最大金额缩放（顶部刻度同步换算）；三根柱都是金额（元），不做单价换算。只画有值的柱——测算缺值＝未组价 / 未测算量，实际缺值＝<?= $actualConnected ? '未归集' : '未接入' ?>，逐条状态在下方明细表里。
             </p>
         </div>
     <?php endif; ?>

@@ -86,7 +86,8 @@
         "brands.js",
         "boq-progress.css",
         "boq-progress.js",
-        "cost-comparison.css"
+        "cost-comparison.css",
+        "cost-comparison.js"
     ],
     "migrations": [
         "database/migrations"

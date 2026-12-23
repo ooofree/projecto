@@ -235,6 +235,15 @@ costComparisonCheck(str_contains($html, '?page=cost-comparison-discipline&amp;di
 costComparisonCheck(str_contains($html, '?page=cost-comparison-discipline&amp;discipline=elec'), '主页面应有电气专业三价页入口');
 costComparisonCheck(!str_contains($html, 'id="tp-decor"'), '主页面不再内联三价柱状图');
 costComparisonCheck(str_contains($html, '三价对比'), '页面应渲染三价对比分区');
+// 图例开关（2026-12-23）：图例是可点按钮，柱按系列分组，面板与图表根挂上钩子，脚本随页面加载。
+costComparisonCheck(str_contains($html, 'data-cmp-panel'), '主页面图表所在面板应挂 data-cmp-panel');
+costComparisonCheck(str_contains($html, 'data-cmp-legend') && str_contains($html, 'data-series="income"') && str_contains($html, 'data-series="actual"'), '主页面图例应是带 data-series 的按钮');
+costComparisonCheck(str_contains($html, '<g data-series="income" transform='), '主页面清单收入柱应包在 data-series 分组里并按槽位平移');
+costComparisonCheck(str_contains($html, 'class="cmp-row" transform='), '主页面每行应包成可重排的 cmp-row 分组');
+costComparisonCheck(str_contains($html, 'data-cmp-layout='), '主页面图表应输出重排用的几何参数');
+costComparisonCheck(str_contains($html, 'data-v="') && str_contains($html, 'data-tick="1"'), '主页面收入柱应带原始金额、刻度带比例，供前台按可见系列重定比例尺');
+costComparisonCheck(str_contains($html, 'data-cmp-chart'), '主页面图表根应挂 data-cmp-chart');
+costComparisonCheck(str_contains($html, 'cost-comparison.js'), '两个报表页都应加载 cost-comparison.js');
 
 // 单专业三价页：只出这一专业的柱与明细，其余专业只作切换导航。
 $decorPage = $service->threePriceDiscipline(1, 'decor');
@@ -282,6 +291,12 @@ costComparisonCheck(str_contains($decorHtml, 'is-active'), '当前专业 tab 应
 costComparisonCheck(str_contains($decorHtml, '?page=cost-comparison-discipline&amp;discipline=elec'), '专业页应能切到别的专业');
 costComparisonCheck(str_contains($decorHtml, 'material.cost_comparison.discipline.export'), '专业页应有导出 Excel 按钮（提交给单专业导出动作）');
 costComparisonCheck(str_contains($decorHtml, 'viewBox="0 0 970 '), '专业页图总宽应固定 970，标签列自适应只挪内部宽度');
+costComparisonCheck(str_contains($decorHtml, 'data-series="boq"') && str_contains($decorHtml, 'data-series="measured"') && str_contains($decorHtml, 'data-series="actual"'), '专业页三根柱都要能按系列单独隐藏');
+costComparisonCheck(substr_count($decorHtml, 'aria-pressed="true"') === 3, '专业页三个图例初始都应是开启状态');
+costComparisonCheck(str_contains($decorHtml, '<g data-series="boq" transform='), '专业页柱与条尾金额应同组并按槽位平移，关掉时一起消失');
+costComparisonCheck(str_contains($decorHtml, 'class="cmp-row" transform='), '专业页每行应包成可重排的 cmp-row 分组');
+costComparisonCheck(str_contains($decorHtml, 'data-cmp-layout='), '专业页图表应输出重排用的几何参数');
+costComparisonCheck(str_contains($decorHtml, 'data-v="') && str_contains($decorHtml, 'data-tick="0.25"'), '专业页柱应带原始金额、刻度带比例，供前台按可见系列重定比例尺');
 $elecHtml = $renderDiscipline($elecPage, ['project_id' => 1, 'project_name' => '测试项目']);
 costComparisonCheck(str_contains($elecHtml, '灯具'), '电气页应含灯具');
 costComparisonCheck(str_contains($elecHtml, '未测算量'), '电气页 m3 没录测算量，图上应标未测算量');
