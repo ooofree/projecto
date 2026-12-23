@@ -97,11 +97,13 @@ $overview = $report['overview'];
 // 清单收入 = Σ 数量 × 单价 = 12000 + 10000 + 2000 + 1000 + 3000 + 2000
 costComparisonNear(30000.0, (float) $overview['income'], '清单收入应为全部清单合价');
 costComparisonCheck((int) $overview['items'] === 6, '清单项应为 6 项');
-// 测算成本只算已组价：100×80 + 10×210
-costComparisonNear(10100.0, (float) $overview['measured'], '测算成本应为已组价项的组价单价×清单量');
-costComparisonCheck((int) $overview['priced_items'] === 2, '已组价项应为 2 项');
-costComparisonNear(15000.0, (float) $overview['priced_income'], '已组价合价应为 15000');
-costComparisonCheck((int) $overview['unpriced_items'] === 3, '挂了材料但组价无计价行的应计 3 项未组价');
+// 测算成本＝BOM 单价×测算量：只有 m1（80×90=7200）双端齐备；m3 有单价没测算量。
+costComparisonNear(7200.0, (float) $overview['measured'], '测算成本应为 BOM 单价×测算量');
+costComparisonCheck((int) $overview['measured_materials'] === 1, '只有 1 个材料同时有 BOM 与测算量');
+costComparisonCheck((int) $overview['priced_items'] === 1, '已测算清单项应只有 D-01 一项');
+costComparisonNear(12000.0, (float) $overview['priced_income'], '已测算合价应为 12000');
+costComparisonCheck((int) $overview['unpriced_items'] === 3, '无组价计价行的应计 3 项未组价（含跨专业 2 项）');
+costComparisonCheck((int) $overview['unestimated_items'] === 1, '有 BOM 但没测算量的应计 1 项未测算量');
 costComparisonCheck((int) $overview['unlinked_items'] === 1, '未挂材料应计 1 项');
 // 实际净额：3000 + (2000-500) + 1000 + 700
 costComparisonNear(6200.0, (float) $overview['actual'], '实际成本应为费用净额');
@@ -113,10 +115,18 @@ $byCode = [];
 foreach ($report['disciplines'] as $row) {
     $byCode[$row['code']] = $row;
 }
-costComparisonNear(25000.0, (float) $byCode['decor']['income'], '装饰清单收入应为 25000');
+// 跨专业材料 m4 的两条清单项整笔进 __cross，不摊到装饰/电气。
+costComparisonNear(23000.0, (float) $byCode['decor']['income'], '装饰清单收入应为 23000（M-004 的 4000 已移出）');
 costComparisonNear(4500.0, (float) $byCode['decor']['actual'], '装饰实际成本应为单专业材料 m1+m2 的净额');
-costComparisonNear(5000.0, (float) $byCode['elec']['income'], '电气清单收入应为 5000');
+costComparisonNear(7200.0, (float) $byCode['decor']['measured'], '装饰测算成本应为 m1 的 7200');
+costComparisonNear(4800.0, (float) $byCode['decor']['priced_income'] - (float) $byCode['decor']['measured'], '装饰差额应为 12000−7200');
+costComparisonNear(3000.0, (float) $byCode['elec']['income'], '电气清单收入应为 3000（M-004 已移出）');
 costComparisonNear(1000.0, (float) $byCode['elec']['actual'], '电气实际成本应为 1000');
+costComparisonNear(0.0, (float) $byCode['elec']['measured'], '电气没有测算金额');
+costComparisonCheck((int) $byCode['elec']['unestimated_items'] === 1, '电气 m3 应计未测算量 1 项');
+$cross = $report['cross'];
+costComparisonCheck((int) $cross['items'] === 2 && (int) $cross['priced_items'] === 0, '跨专业桶应有 2 项清单、0 项已测算');
+costComparisonNear(4000.0, (float) $cross['income'], '跨专业桶清单合价应为 4000');
 
 $chart = $report['chart'];
 costComparisonCheck(count($chart) === 3, '柱状图应有专业两行 + 跨专业一行');
@@ -127,14 +137,15 @@ $materials = [];
 foreach ($report['materials'] as $row) {
     $materials[(int) $row['material_id']] = $row;
 }
-costComparisonNear(8000.0, (float) $materials[1]['target_cost'], 'm1 测算成本应为 8000');
+costComparisonNear(7200.0, (float) $materials[1]['target_cost'], 'm1 测算成本应为 BOM 80×测算量 90');
 costComparisonNear(3000.0, (float) $materials[1]['actual_cost'], 'm1 实际成本应为 3000');
-costComparisonNear(5000.0, (float) $materials[1]['diff'], 'm1 差额应为 5000');
+costComparisonNear(4200.0, (float) $materials[1]['diff'], 'm1 差额应为 7200−3000');
 costComparisonNear(90.0, (float) $materials[1]['estimate_qty'], 'm1 测算量应带出 90');
 costComparisonCheck($materials[2]['target_cost'] === null, 'm2 组价没有计价行，测算成本必须是 null 而不是 0');
 costComparisonNear(1500.0, (float) $materials[2]['actual_cost'], 'm2 实际成本应为冲销后的 1500');
 costComparisonCheck($materials[2]['status'] === 'unpriced', 'm2 状态应为未组价');
-costComparisonNear(2100.0, (float) $materials[3]['target_cost'], 'm3 测算成本应为 2100');
+costComparisonCheck($materials[3]['target_cost'] === null, 'm3 有 BOM 但没测算量，测算成本必须是 null');
+costComparisonCheck($materials[3]['status'] === 'unestimated', 'm3 状态应为未测算量');
 
 // 专业筛选：电气实际只算电气的单专业材料，跨专业面板不进表也不进合计。
 $filtered = $service->report(1, 'elec');
@@ -152,8 +163,9 @@ costComparisonCheck($empty['overview']['income'] === 0.0 || $empty['overview']['
 costComparisonCheck($empty['chart'] === [], '空项目没有柱');
 
 // 页面渲染：未接入时给出「未接入」，实际柱画「未归集」，并输出 SVG。
-$render = static function (array $report, array $project, string $discipline = ''): string {
+$render = static function (array $report, array $project, string $discipline = '', ?array $threePrice = null): string {
     $escape = [Support::class, 'escape'];
+    $threePrice ??= ['groups' => [], 'rows' => [], 'actual_connected' => false, 'linked_items' => 0, 'unlinked_items' => 0];
     $csrfToken = 'cost-comparison-test-token';
     $username = 'admin';
     $canManagePlatform = false;
@@ -165,6 +177,7 @@ $render = static function (array $report, array $project, string $discipline = '
         'title' => '清单成本对比',
         'currentProject' => $project,
         'report' => $report,
+        'threePrice' => $threePrice,
         'filters' => ['discipline' => $discipline],
         'moduleAssetVersions' => ['cost-comparison.css' => '1'],
         'nav' => ['projects' => true, 'tenders' => true, 'boqProgress' => true, 'costComparison' => true],
@@ -176,7 +189,7 @@ $render = static function (array $report, array $project, string $discipline = '
     return (string) ob_get_clean();
 };
 
-$html = $render($report, ['project_id' => 1, 'project_name' => '测试项目']);
+$html = $render($report, ['project_id' => 1, 'project_name' => '测试项目'], '', $service->threePriceReport(1));
 costComparisonCheck(str_contains($html, '清单成本对比'), '页面应渲染标题');
 costComparisonCheck(str_contains($html, '测算成本与实际成本'), '页面应有测算与实际分区');
 costComparisonCheck(str_contains($html, '<svg'), '页面应输出柱状图 SVG');
@@ -189,19 +202,107 @@ $negative['disciplines'][0]['priced_income'] = 1000.0;
 $negativeHtml = $render($negative, ['project_id' => 1, 'project_name' => '测试项目']);
 costComparisonCheck(str_contains($negativeHtml, 'is-neg'), '差额为负时应输出 is-neg（红）');
 
-$emptyHtml = $render($empty, ['project_id' => 2, 'project_name' => '空项目']);
+$emptyHtml = $render($empty, ['project_id' => 2, 'project_name' => '空项目'], '', $service->threePriceReport(2));
 costComparisonCheck(str_contains($emptyHtml, '未接入'), '没有实际记录时页面应显示未接入');
 costComparisonCheck(str_contains($emptyHtml, '还没有招标清单'), '空项目页面应提示先导入清单');
 
-// 导出工作簿：三张表、列头与页面区块一致，合计行在最后一行。
+// 三价对比：按材料并列清单单价 / 测算单价 / 实际单价，专业导航 + 连续明细表。
+$three = $service->threePriceReport(1);
+$groupCodes = array_map(static fn (array $g): string => $g['code'], $three['groups']);
+costComparisonCheck($groupCodes === ['decor', 'elec', '__cross'], '三价分组应靠专业顺序排列，跨专业垫底');
+$threeByMaterial = [];
+foreach ($three['rows'] as $threeRow) {
+    $threeByMaterial[(int) $threeRow['material_id']] = $threeRow;
+}
+costComparisonNear(120.0, (float) $threeByMaterial[1]['boq_unit_price'], 'm1 清单单价应为 12000÷100');
+costComparisonNear(80.0, (float) $threeByMaterial[1]['measured_unit_cost'], 'm1 测算单价应为组价 80');
+costComparisonNear(30.0, (float) $threeByMaterial[1]['actual_unit_price'], 'm1 实际单价应为净额 3000÷100');
+// 三价按金额：测算成本＝BOM 单价×测算量（不是清单量）。m1 测算量 90、BOM 80 → 7200，清单合价 12000。
+costComparisonNear(12000.0, (float) $threeByMaterial[1]['boq_amount'], 'm1 清单合价应为 12000');
+costComparisonNear(90.0, (float) $threeByMaterial[1]['est_qty'], 'm1 测算量应带出 90');
+costComparisonNear(7200.0, (float) $threeByMaterial[1]['measured_amount'], 'm1 测算成本应为 80×90');
+costComparisonNear(4800.0, (float) $threeByMaterial[1]['diff_cost'], 'm1 清单−测算金额应为 12000−7200');
+costComparisonNear(9000.0, (float) $threeByMaterial[1]['diff_actual'], 'm1 清单−实际金额应为 12000−3000');
+costComparisonCheck($threeByMaterial[3]['measured_unit_cost'] === null || $threeByMaterial[3]['est_qty'] === null, 'm3 没有测算量，测算成本必须是 null');
+costComparisonCheck($threeByMaterial[3]['measured_amount'] === null, 'm3 没有测算量，测算金额应为 null 而不是按清单量算');
+costComparisonCheck($threeByMaterial[3]['status'] === 'unestimated', 'm3 已组价但没录测算量，状态应为未测算量');
+costComparisonCheck($threeByMaterial[2]['measured_unit_cost'] === null, 'm2 无组价，测算单价必须是 null');
+costComparisonNear(200.0, (float) $threeByMaterial[2]['boq_unit_price'], 'm2 清单单价应为 200');
+costComparisonCheck($threeByMaterial[4]['group_code'] === '__cross', 'm4 被两个专业引用，应进跨专业组');
+costComparisonCheck($three['unlinked_items'] === 1, '未挂材料清单项应计数 1');
+// 主页面只做导航：每个专业一张入口卡，指向独立的三价页（不再同页展开所有专业的柱）。
+costComparisonCheck(str_contains($html, '?page=cost-comparison-discipline&amp;discipline=decor'), '主页面应有装饰专业三价页入口');
+costComparisonCheck(str_contains($html, '?page=cost-comparison-discipline&amp;discipline=elec'), '主页面应有电气专业三价页入口');
+costComparisonCheck(!str_contains($html, 'id="tp-decor"'), '主页面不再内联三价柱状图');
+costComparisonCheck(str_contains($html, '三价对比'), '页面应渲染三价对比分区');
+
+// 单专业三价页：只出这一专业的柱与明细，其余专业只作切换导航。
+$decorPage = $service->threePriceDiscipline(1, 'decor');
+costComparisonCheck($decorPage['group']['code'] === 'decor', '指定专业应返回该专业组');
+costComparisonCheck(count($decorPage['rows']) === 2, '装饰页只应有 m1、m2 两个材料');
+costComparisonCheck(count($decorPage['groups']) === 3, '切换导航仍应列出全部专业组');
+$crossPage = $service->threePriceDiscipline(1, '__cross');
+costComparisonCheck($crossPage['group']['code'] === '__cross', '跨专业桶也要能单独成一页');
+costComparisonCheck(count($crossPage['rows']) === 1 && (int) $crossPage['rows'][0]['material_id'] === 4, '跨专业页应只有 m4');
+$fallbackPage = $service->threePriceDiscipline(1, 'not-a-discipline');
+costComparisonCheck($fallbackPage['group']['code'] === 'decor', '专业代码无效时应退回第一个有材料的专业');
+$elecPage = $service->threePriceDiscipline(1, 'elec');
+costComparisonCheck(count($elecPage['rows']) === 1 && (int) $elecPage['rows'][0]['material_id'] === 3, '电气页应只有灯具一个材料');
+
+$renderDiscipline = static function (array $threePrice, array $project): string {
+    $escape = [Support::class, 'escape'];
+    $csrfToken = 'cost-comparison-test-token';
+    $username = 'admin';
+    $canManagePlatform = false;
+    $theme = 'light';
+    $flash = null;
+    $sidebarItems = [];
+    $projectDirectory = [];
+    $viewData = [
+        'title' => '三价对比',
+        'currentProject' => $project,
+        'threePrice' => $threePrice,
+        'discipline' => (string) ($threePrice['group']['code'] ?? ''),
+        'moduleAssetVersions' => ['cost-comparison.css' => '1'],
+        'nav' => ['projects' => true, 'tenders' => true, 'boqProgress' => true, 'costComparison' => true],
+    ];
+    extract($viewData, EXTR_SKIP);
+    ob_start();
+    require dirname(__DIR__) . '/modules/material-management/views/cost-comparison-discipline.php';
+
+    return (string) ob_get_clean();
+};
+
+$decorHtml = $renderDiscipline($decorPage, ['project_id' => 1, 'project_name' => '测试项目']);
+costComparisonCheck(str_contains($decorHtml, '装饰 · 三价对比'), '专业页标题应带专业名');
+costComparisonCheck(str_contains($decorHtml, 'cmp-bar-boq') && str_contains($decorHtml, 'cmp-bar-measured'), '专业页应画三种柱');
+costComparisonCheck(str_contains($decorHtml, '石膏板吊顶'), '专业页明细应含该专业的材料');
+costComparisonCheck(!str_contains($decorHtml, '灯具'), '专业页不应混入别的专业材料');
+costComparisonCheck(str_contains($decorHtml, 'is-active'), '当前专业 tab 应高亮');
+costComparisonCheck(str_contains($decorHtml, '?page=cost-comparison-discipline&amp;discipline=elec'), '专业页应能切到别的专业');
+$elecHtml = $renderDiscipline($elecPage, ['project_id' => 1, 'project_name' => '测试项目']);
+costComparisonCheck(str_contains($elecHtml, '灯具'), '电气页应含灯具');
+costComparisonCheck(str_contains($elecHtml, '未测算量'), '电气页 m3 没录测算量，图上应标未测算量');
+costComparisonCheck(!str_contains($elecHtml, '石膏板吊顶'), '电气页不应混入装饰材料');
+
+// 导出工作簿：四张表（三个区块 + 三价明细），列头与页面区块一致，合计行在最后一行。
 $sheets = $service->exportSheets(1, '测试项目');
-costComparisonCheck(count($sheets) === 3, '导出应有三张工作表');
+costComparisonCheck(count($sheets) === 4, '导出应有四张工作表');
 costComparisonCheck($sheets[0]['name'] === '清单与测算成本', '第一张表应是清单与测算成本');
 costComparisonCheck($sheets[1]['name'] === '测算与实际成本', '第二张表应是测算与实际成本');
 costComparisonCheck($sheets[2]['name'] === '清单与实际成本', '第三张表应是清单与实际成本');
+costComparisonCheck($sheets[3]['name'] === '三价对比(按材料)', '第四张表应是三价对比(按材料)');
+costComparisonCheck($sheets[3]['headers'][6] === '清单单价' && $sheets[3]['headers'][7] === '清单合价', '三价表应含清单单价与清单合价');
+costComparisonCheck($sheets[3]['headers'][8] === '测算量' && $sheets[3]['headers'][10] === '测算成本', '三价表测算侧应是测算量×BOM单价');
+costComparisonCheck($sheets[3]['headers'][13] === '清单-实际', '三价表最后两条差额应为清单-测算、清单-实际');
+costComparisonCheck(count($sheets[3]['rows']) === count($three['rows']), '三价表行数应与三价明细一致');
 costComparisonCheck($sheets[0]['headers'][6] === '差额(清单-测算)', '清单与测算表应有差额列');
-costComparisonCheck(count($sheets[0]['rows']) === 3, '两个专业 + 合计应为 3 行');
-costComparisonCheck($sheets[0]['rows'][2][0] === '合计', '最后一行应是合计');
+costComparisonCheck($sheets[0]['headers'][5] === '测算成本(BOM×测算量)', '清单与测算表测算列应标明 BOM×测算量');
+costComparisonCheck($sheets[0]['headers'][8] === '未测算量项', '清单与测算表应有未测算量列');
+costComparisonCheck(count($sheets[0]['rows']) === 4, '两个专业 + 跨专业 + 合计应为 4 行');
+costComparisonCheck($sheets[0]['rows'][2][0] === '跨专业 / 未挂清单', '第三行应是跨专业桶');
+costComparisonCheck($sheets[0]['rows'][3][0] === '合计', '最后一行应是合计');
+costComparisonNear(7200.0, (float) $sheets[0]['rows'][3][5], '导出合计测算成本应为 7200');
 $m2Row = null;
 foreach ($sheets[1]['rows'] as $sheetRow) {
     if ($sheetRow[1] === 'M-002') {

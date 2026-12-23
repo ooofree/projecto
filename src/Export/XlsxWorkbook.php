@@ -728,8 +728,13 @@ final class XlsxWorkbook
         if (is_int($value)) {
             return (string) $value;
         }
+        // 精度只能到 6 位：再往上 sprintf('%.10F') / number_format 会把二进制近似
+        // 展开成 1091655.6299999999（2026-12-23 修）。金额 2 位、数量 4 位都够用。
+        if (abs($value) < 1e-9) {
+            $value = 0.0;
+        }
 
-        return rtrim(rtrim(sprintf('%.10F', $value), '0'), '.');
+        return rtrim(rtrim(sprintf('%.6F', $value), '0'), '.');
     }
 
     private static function xml(string $value): string

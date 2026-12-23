@@ -25,6 +25,7 @@
         "GET tender-list": "tender-list",
         "GET material-cost-summary": "material-cost-summary",
         "GET cost-comparison": "cost-comparison",
+    "GET cost-comparison-discipline": "cost-comparison-discipline",
         "GET boq-progress": "boq-progress",
         "POST material.cost_summary.export": "cost_summary.export",
         "POST material.cost_comparison.export": "cost_comparison.export",

@@ -60,7 +60,31 @@ final class CostComparisonService
             $materialDisciplines[(int) $item['material_id']][(string) $item['discipline_code']] = true;
         }
 
+        // 测算成本＝BOM 单价（组价成本单价）× 测算数量，先在材料级算出来，再按材料归属落到专业。
+        // 没录测算量的材料不参与测算，也不拿清单量顶替（2026-12-23 全报表统一口径）。
+        $materialMeasured = [];
+        foreach ($costing as $materialId => $unitCost) {
+            $estimateQty = $estimated[(int) $materialId] ?? null;
+            if ($estimateQty === null) {
+                continue;
+            }
+            $materialMeasured[(int) $materialId] = $unitCost * (float) $estimateQty;
+        }
+
         $stats = [];
+        $cross = [
+            'code' => '__cross',
+            'name' => '跨专业 / 未挂清单',
+            'order' => 9000,
+            'items' => 0,
+            'income' => 0.0,
+            'priced_items' => 0,
+            'priced_income' => 0.0,
+            'unpriced_items' => 0,
+            'unestimated_items' => 0,
+            'unlinked_items' => 0,
+            'measured' => 0.0,
+        ];
         $itemRows = [];
         $totals = [
             'items' => 0,
@@ -68,8 +92,8 @@ final class CostComparisonService
             'priced_items' => 0,
             'priced_income' => 0.0,
             'unpriced_items' => 0,
+            'unestimated_items' => 0,
             'unlinked_items' => 0,
-            'measured' => 0.0,
         ];
 
         foreach ($items as $item) {
@@ -78,57 +102,70 @@ final class CostComparisonService
             $income = $quantity * (float) $item['unit_price'];
 
             $unitCost = $materialId !== null ? ($costing[$materialId] ?? null) : null;
-            $measured = $unitCost !== null ? $quantity * $unitCost : null;
+            $estimateQty = $materialId !== null ? ($estimated[$materialId] ?? null) : null;
 
             if ($materialId === null) {
                 $status = 'unlinked';
-            } elseif ($measured === null) {
+            } elseif ($unitCost === null) {
                 $status = 'unpriced';
+            } elseif ($estimateQty === null) {
+                $status = 'unestimated';
             } else {
                 $status = 'priced';
             }
 
             $code = (string) $item['discipline_code'];
-            if (!isset($stats[$code])) {
-                $stats[$code] = [
-                    'code' => $code,
-                    'name' => $disciplines[$code]['name'] ?? $code,
-                    'order' => $disciplines[$code]['order'] ?? 500,
-                    'items' => 0,
-                    'income' => 0.0,
-                    'priced_items' => 0,
-                    'priced_income' => 0.0,
-                    'unpriced_items' => 0,
-                    'unlinked_items' => 0,
-                    'measured' => 0.0,
-                    'actual' => 0.0,
-                    'has_actual' => false,
-                ];
+            // 跨专业材料的一笔金额对不上单一专业，整笔进跨专业桶，不摊到两个专业。
+            $crossMaterial = $materialId !== null && count($materialDisciplines[$materialId] ?? []) > 1;
+            if ($crossMaterial) {
+                $bucket = &$cross;
+            } else {
+                if (!isset($stats[$code])) {
+                    $stats[$code] = [
+                        'code' => $code,
+                        'name' => $disciplines[$code]['name'] ?? $code,
+                        'order' => $disciplines[$code]['order'] ?? 500,
+                        'items' => 0,
+                        'income' => 0.0,
+                        'priced_items' => 0,
+                        'priced_income' => 0.0,
+                        'unpriced_items' => 0,
+                        'unestimated_items' => 0,
+                        'unlinked_items' => 0,
+                        'measured' => 0.0,
+                        'actual' => 0.0,
+                        'has_actual' => false,
+                    ];
+                }
+                $bucket = &$stats[$code];
             }
-            $stats[$code]['items']++;
-            $stats[$code]['income'] += $income;
+
+            $bucket['items']++;
+            $bucket['income'] += $income;
             $totals['items']++;
             $totals['income'] += $income;
 
             if ($status === 'priced') {
-                $stats[$code]['priced_items']++;
-                $stats[$code]['priced_income'] += $income;
-                $stats[$code]['measured'] += $measured;
+                $bucket['priced_items']++;
+                $bucket['priced_income'] += $income;
                 $totals['priced_items']++;
                 $totals['priced_income'] += $income;
-                $totals['measured'] += $measured;
             } elseif ($status === 'unpriced') {
-                $stats[$code]['unpriced_items']++;
+                $bucket['unpriced_items']++;
                 $totals['unpriced_items']++;
+            } elseif ($status === 'unestimated') {
+                $bucket['unestimated_items']++;
+                $totals['unestimated_items']++;
             } else {
-                $stats[$code]['unlinked_items']++;
+                $bucket['unlinked_items']++;
                 $totals['unlinked_items']++;
             }
+            unset($bucket);
 
             $itemRows[] = [
                 'boq_item_id' => (int) $item['boq_item_id'],
                 'discipline_code' => $code,
-                'discipline_name' => $stats[$code]['name'],
+                'discipline_name' => $disciplines[$code]['name'] ?? $code,
                 'group_path' => (string) ($item['group_path'] ?? ''),
                 'seq_no' => (int) $item['seq_no'],
                 'item_code' => (string) $item['item_code'],
@@ -140,10 +177,28 @@ final class CostComparisonService
                 'material_code' => $item['material_code'] !== null ? (string) $item['material_code'] : null,
                 'material_name' => $item['material_name'] !== null ? (string) $item['material_name'] : null,
                 'unit_cost' => $unitCost,
-                'measured' => $measured,
-                'diff' => $measured === null ? null : $income - $measured,
+                'estimate_qty' => $estimateQty === null ? null : (float) $estimateQty,
+                'material_measured' => $materialId !== null ? ($materialMeasured[$materialId] ?? null) : null,
                 'status' => $status,
             ];
+        }
+
+        // 测算金额按材料归属：单专业材料进该专业，跨专业 / 未挂清单材料进 __cross 桶。
+        foreach ($materialMeasured as $materialId => $amount) {
+            $codes = array_keys($materialDisciplines[$materialId] ?? []);
+            if ($discipline !== '' && $codes !== [$discipline]) {
+                continue;
+            }
+            if (count($codes) === 1 && isset($stats[(string) $codes[0]])) {
+                $stats[(string) $codes[0]]['measured'] += $amount;
+                continue;
+            }
+            $cross['measured'] += $amount;
+        }
+
+        $measuredTotal = $cross['measured'];
+        foreach ($stats as $stat) {
+            $measuredTotal += $stat['measured'];
         }
 
         // 实际成本按材料落到专业：单专业材料直接计；多专业或未挂清单的材料进「跨专业」桶，不做分摊。
@@ -187,8 +242,11 @@ final class CostComparisonService
                 'priced_items' => $totals['priced_items'],
                 'priced_income' => $totals['priced_income'],
                 'unpriced_items' => $totals['unpriced_items'],
+                'unestimated_items' => $totals['unestimated_items'],
                 'unlinked_items' => $totals['unlinked_items'],
-                'measured' => $totals['measured'],
+                'measured' => $measuredTotal,
+                'measured_cross' => $cross['measured'],
+                'measured_materials' => count($materialMeasured),
                 'actual' => $actualConnected ? $actualTotal : null,
                 'actual_records' => $actualRecordCount,
                 'actual_materials' => $actualMaterials,
@@ -196,6 +254,7 @@ final class CostComparisonService
                 'actual_cross_materials' => $crossMaterials,
             ],
             'disciplines' => $disciplineRows,
+            'cross' => $cross,
             'items' => $itemRows,
             'materials' => $materials,
             'chart' => $this->chartRows($disciplineRows, $actualConnected, $crossActual),
@@ -205,8 +264,226 @@ final class CostComparisonService
     }
 
     /**
-     * 导出工作簿的三张工作表：顺序与页面区块一致（清单与测算 / 测算与实际 / 清单与实际）。
-     * 缺数据写「未接入」/「未归集」/「未组价」，不写 0；合计行高亮。
+     * 三价对比（2026-12-23 新增）：按材料并列三个单价——清单综合单价 / 测算组价单价 / 实际单价。
+     *
+     * - 清单单价 = Σ(清单量×综合单价) ÷ Σ清单量，同一材料挂多个清单项时取加权平均；
+     *   这是三个价格里唯一能直接对齐的单价：另外两个都是一个材料一个单价。
+     * - 测算单价 = 组价成本单价（cost_line_results 合计，不含税），无组价返回 null。
+     * - 实际单价 = 实际费用净额 ÷ 清单量。实际记录只记金额不记数量，
+     *   分母只能用清单量，属推算值，页面必须写明，不能当成「实际采购单价」。
+     * - 只有挂了材料的清单项才能拆到材料；未挂材料的清单项只计数，不进图也不进表。
+     * - 材料被多个专业引用时进「跨专业 / 未挂清单」一组，不在各专业重复出现（与本页其他区块一致）。
+     *
+     * @return array{
+     *   groups: list<array<string,mixed>>,
+     *   rows: list<array<string,mixed>>,
+     *   actual_connected: bool,
+     *   linked_items: int,
+     *   unlinked_items: int
+     * }
+     */
+    public function threePriceReport(int $projectId): array
+    {
+        $disciplines = $this->disciplineMap();
+        $costing = $this->costingUnitCosts($projectId);
+        $actual = $this->actualByMaterial($projectId);
+        $estimated = $this->estimatedByMaterial($projectId);
+        $actualConnected = $this->actualRecordCount($projectId) > 0;
+        $items = $this->loadItems($projectId, '');
+
+        // 材料聚合：数量、金额，同时记录它出现在哪些专业。
+        $agg = [];
+        $materialDisciplines = [];
+        $unlinkedItems = 0;
+        foreach ($items as $item) {
+            if ($item['material_id'] === null) {
+                $unlinkedItems++;
+                continue;
+            }
+            $materialId = (int) $item['material_id'];
+            $code = (string) $item['discipline_code'];
+            $quantity = (float) $item['quantity'];
+            $agg[$materialId]['qty'] = ($agg[$materialId]['qty'] ?? 0.0) + $quantity;
+            $agg[$materialId]['amount'] = ($agg[$materialId]['amount'] ?? 0.0) + $quantity * (float) $item['unit_price'];
+            $agg[$materialId]['items'] = ($agg[$materialId]['items'] ?? 0) + 1;
+            $materialDisciplines[$materialId][$code] = true;
+        }
+        if ($agg === []) {
+            return [
+                'groups' => [],
+                'rows' => [],
+                'actual_connected' => $actualConnected,
+                'linked_items' => 0,
+                'unlinked_items' => $unlinkedItems,
+            ];
+        }
+
+        $meta = $this->materialMeta($projectId, array_keys($agg));
+
+        // 分组：单专业 → 该专业；多专业 → 跨专业桶。桶按 Disciplines 顺序，跨专业永远垫底。
+        $groups = [];
+        foreach ($materialDisciplines as $materialId => $codes) {
+            $materialId = (int) $materialId;
+            if (count($codes) > 1) {
+                $groupKey = '__cross';
+                $groupName = '跨专业 / 未挂清单';
+                $groupOrder = 9000;
+            } else {
+                $groupKey = (string) array_key_first($codes);
+                $groupName = $disciplines[$groupKey]['name'] ?? $groupKey;
+                $groupOrder = $disciplines[$groupKey]['order'] ?? 500;
+            }
+            $qty = (float) $agg[$materialId]['qty'];
+            $boqAmount = (float) $agg[$materialId]['amount'];
+            $boqUnitPrice = $qty > 0 ? $boqAmount / $qty : null;
+            $unitCost = $costing[$materialId] ?? null;
+            $estQty = $estimated[$materialId] ?? null;
+            // 测算成本＝BOM 单价×测算数量（不是清单量）；没录测算量就返回 null，不拿清单量顶替。
+            $measuredAmount = ($unitCost !== null && $estQty !== null) ? $unitCost * (float) $estQty : null;
+            $net = $actual[$materialId] ?? null;
+            $actualUnitPrice = ($net !== null && $qty > 0) ? (float) $net / $qty : null;
+
+            $groups[$groupKey] ??= [
+                'code' => $groupKey,
+                'name' => $groupName,
+                'order' => $groupOrder,
+                'materials' => [],
+            ];
+            $groups[$groupKey]['materials'][] = [
+                'material_id' => $materialId,
+                'material_code' => $meta[$materialId]['code'] ?? '',
+                'material_name' => $meta[$materialId]['name'] ?? ('材料#' . $materialId),
+                'unit' => $meta[$materialId]['unit'] ?? '',
+                'boq_items' => (int) $agg[$materialId]['items'],
+                'boq_qty' => $qty,
+                'boq_unit_price' => $boqUnitPrice,
+                'boq_amount' => $boqAmount,
+                'est_qty' => $estQty === null ? null : (float) $estQty,
+                'measured_unit_cost' => $unitCost,
+                'measured_amount' => $measuredAmount,
+                'actual_amount' => $net === null ? null : (float) $net,
+                'actual_unit_price' => $actualUnitPrice,
+                'diff_cost' => ($boqAmount !== null && $measuredAmount !== null) ? $boqAmount - $measuredAmount : null,
+                'diff_actual' => ($boqAmount !== null && $net !== null) ? $boqAmount - (float) $net : null,
+                'status' => $unitCost === null ? 'unpriced' : ($estQty === null ? 'unestimated' : ($net === null ? 'uncollected' : 'collected')),
+            ];
+        }
+
+        // 只有清单项的空白专业也要留一个空组，页面才能如实显示「该专业尚未挂材料」。
+        foreach ($items as $item) {
+            $code = (string) $item['discipline_code'];
+            $groups[$code] ??= [
+                'code' => $code,
+                'name' => $disciplines[$code]['name'] ?? $code,
+                'order' => $disciplines[$code]['order'] ?? 500,
+                'materials' => [],
+            ];
+        }
+
+        $groupRows = array_values($groups);
+        usort($groupRows, static fn (array $a, array $b): int => [$a['order'], $a['code']] <=> [$b['order'], $b['code']]);
+
+        $rows = [];
+        foreach ($groupRows as $group) {
+            $materials = $group['materials'];
+            usort($materials, static fn (array $a, array $b): int => [$a['material_name']] <=> [$b['material_name']]);
+            foreach ($materials as $material) {
+                $rows[] = $material + ['group_code' => $group['code'], 'group_name' => $group['name']];
+            }
+        }
+
+        return [
+            'groups' => $groupRows,
+            'rows' => $rows,
+            'actual_connected' => $actualConnected,
+            'linked_items' => count($items) - $unlinkedItems,
+            'unlinked_items' => $unlinkedItems,
+        ];
+    }
+
+    /**
+     * 单个专业的三价对比（一个专业一页）：复用 threePriceReport 的聚合，
+     * 只取该专业一组给柱状图与明细表，其余专业作为切换导航。
+     *
+     * 传空或传了不存在的专业代码时，退回第一个有材料的专业（都没有材料则退回第一组），
+     * 避免导航参数被手改后页面变空白。
+     *
+     * @return array{group: ?array<string,mixed>, groups: array<int,array<string,mixed>>, rows: array<int,array<string,mixed>>, actual_connected: bool, linked_items: int, unlinked_items: int}
+     */
+    public function threePriceDiscipline(int $projectId, string $code): array
+    {
+        $report = $this->threePriceReport($projectId);
+
+        $selected = null;
+        foreach ($report['groups'] as $group) {
+            if ((string) $group['code'] === $code) {
+                $selected = $group;
+                break;
+            }
+        }
+        if ($selected === null) {
+            foreach ($report['groups'] as $group) {
+                if ($group['materials'] !== []) {
+                    $selected = $group;
+                    break;
+                }
+            }
+        }
+        $selected ??= $report['groups'][0] ?? null;
+
+        $rows = [];
+        if ($selected !== null) {
+            foreach ($report['rows'] as $row) {
+                if ((string) $row['group_code'] === (string) $selected['code']) {
+                    $rows[] = $row;
+                }
+            }
+        }
+
+        return [
+            'group' => $selected,
+            'groups' => $report['groups'],
+            'rows' => $rows,
+            'actual_connected' => (bool) $report['actual_connected'],
+            'linked_items' => (int) $report['linked_items'],
+            'unlinked_items' => (int) $report['unlinked_items'],
+        ];
+    }
+
+    /**
+     * 材料基础信息（编码/名称/单位），按项目隔离。
+     *
+     * @param list<int> $materialIds
+     * @return array<int,array{code: string, name: string, unit: string}>
+     */
+    private function materialMeta(int $projectId, array $materialIds): array
+    {
+        if ($materialIds === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($materialIds), '?'));
+        $stmt = $this->db->prepare(
+            'SELECT material_id, material_code, material_name, unit
+               FROM Materials
+              WHERE project_id = ? AND material_id IN (' . $placeholders . ')'
+        );
+        $stmt->execute(array_merge([$projectId], array_values($materialIds)));
+
+        $meta = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $meta[(int) $row['material_id']] = [
+                'code' => (string) $row['material_code'],
+                'name' => (string) $row['material_name'],
+                'unit' => (string) ($row['unit'] ?? ''),
+            ];
+        }
+
+        return $meta;
+    }
+
+    /**
+     * 导出工作簿的四张工作表：前三张与页面区块一致（清单与测算 / 测算与实际 / 清单与实际），
+     * 第四张是按材料的三价对比明细。缺数据写「未接入」/「未归集」/「未组价」，不写 0；合计行高亮。
      *
      * @return list<array{name: string, headers: array<int,string>, rows: array<int,array<int,mixed>>, options: array<string,mixed>}>
      */
@@ -222,19 +499,38 @@ final class CostComparisonService
 
         $sheet1Rows = [];
         $sheet1Accents = [];
-        foreach ($report['disciplines'] as $row) {
-            $rowPriced = (int) $row['priced_items'] > 0;
-            $rowDiff = $rowPriced ? (float) $row['priced_income'] - (float) $row['measured'] : null;
-            $sheet1Rows[] = [
+        $sheet1Bucket = static function (array $row): array {
+            return [
                 (string) $row['name'],
                 (int) $row['items'],
-                $this->roundMoney($row['income']),
+                (float) $row['income'],
                 (int) $row['priced_items'],
-                $rowPriced ? $this->roundMoney($row['priced_income']) : '—',
-                $rowPriced ? $this->roundMoney($row['measured']) : '未组价',
-                $rowDiff === null ? '—' : $this->roundMoney($rowDiff),
+                (float) $row['priced_income'],
+                (float) $row['measured'],
                 (int) $row['unpriced_items'],
+                (int) $row['unestimated_items'],
                 (int) $row['unlinked_items'],
+            ];
+        };
+        $buckets = $report['disciplines'];
+        if ((int) ($report['cross']['items'] ?? 0) > 0 || (float) ($report['cross']['measured'] ?? 0) > 0) {
+            $buckets[] = $report['cross'];
+        }
+        foreach ($buckets as $row) {
+            $rowMeasured = (int) $row['priced_items'] > 0 && (float) $row['measured'] !== 0.0;
+            $rowDiff = $rowMeasured ? (float) $row['priced_income'] - (float) $row['measured'] : null;
+            $cells = $sheet1Bucket($row);
+            $sheet1Rows[] = [
+                $cells[0],
+                $cells[1],
+                $this->roundMoney($cells[2]),
+                $cells[3],
+                $cells[3] > 0 ? $this->roundMoney($cells[4]) : '—',
+                $rowMeasured ? $this->roundMoney($cells[5]) : ($cells[3] > 0 ? '未测算量' : '未组价'),
+                $rowDiff === null ? '—' : $this->roundMoney($rowDiff),
+                $cells[6],
+                $cells[7],
+                $cells[8],
             ];
             $accent = $this->accentFor($rowDiff);
             if ($accent !== null) {
@@ -242,17 +538,18 @@ final class CostComparisonService
             }
         }
         $dataCount1 = count($sheet1Rows);
-        $hasMeasured = (int) $overview['priced_items'] > 0;
+        $hasMeasured = (int) $overview['priced_items'] > 0 && (float) $overview['measured'] !== 0.0;
         $totalDiff1 = $hasMeasured ? (float) $overview['priced_income'] - (float) $overview['measured'] : null;
         $sheet1Rows[] = [
             '合计',
             (int) $overview['items'],
             $this->roundMoney($overview['income']),
             (int) $overview['priced_items'],
-            $hasMeasured ? $this->roundMoney($overview['priced_income']) : '—',
-            $hasMeasured ? $this->roundMoney($overview['measured']) : '未组价',
+            (int) $overview['priced_items'] > 0 ? $this->roundMoney($overview['priced_income']) : '—',
+            $hasMeasured ? $this->roundMoney($overview['measured']) : '未测算量',
             $totalDiff1 === null ? '—' : $this->roundMoney($totalDiff1),
             (int) $overview['unpriced_items'],
+            (int) $overview['unestimated_items'],
             (int) $overview['unlinked_items'],
         ];
         if ($dataCount1 > 0 && ($accent = $this->accentFor($totalDiff1)) !== null) {
@@ -260,18 +557,18 @@ final class CostComparisonService
         }
         $sheet1 = [
             'name' => '清单与测算成本',
-            'headers' => ['专业', '清单项', '清单合价(不含税)', '已组价项', '已组价合价', '测算成本', '差额(清单-测算)', '未组价项', '未挂材料项'],
+            'headers' => ['专业', '清单项', '清单合价(不含税)', '已测算项', '已测算合价', '测算成本(BOM×测算量)', '差额(清单-测算)', '未组价项', '未测算量项', '未挂材料项'],
             'rows' => $sheet1Rows,
             'options' => [
                 'title' => '清单与测算成本 · ' . $projectName,
-                'meta' => [$printedAt, $filterLine, $metaLine],
-                'fixedWidths' => [0 => 16.0, 1 => 9.0, 2 => 17.0, 3 => 10.0, 4 => 15.0, 5 => 15.0, 6 => 17.0, 7 => 10.0, 8 => 12.0],
+                'meta' => [$printedAt, $filterLine, $metaLine, '测算成本＝BOM单价×测算量；没录测算量的材料写「未测算量」，不拿清单量顶替；差额只比已测算部分'],
+                'fixedWidths' => [0 => 16.0, 1 => 9.0, 2 => 17.0, 3 => 10.0, 4 => 15.0, 5 => 20.0, 6 => 17.0, 7 => 10.0, 8 => 12.0, 9 => 12.0],
                 'highlightRows' => $dataCount1 > 0 ? [7 + $dataCount1] : [],
                 'accentCells' => $sheet1Accents,
             ],
         ];
 
-        $statusLabels = ['collected' => '已归集', 'uncollected' => '未归集实际', 'unpriced' => '未组价'];
+        $statusLabels = ['collected' => '已归集', 'uncollected' => '未归集实际', 'unpriced' => '未组价', 'unestimated' => '未测算量'];
         $moneyOr = static fn ($value, string $empty): string|float => $value === null ? $empty : (float) $value;
         $sheet2Rows = [];
         $sheet2Accents = [];
@@ -304,7 +601,7 @@ final class CostComparisonService
                 $moneyOr($row['estimate_qty'] === null ? null : $this->roundQty($row['estimate_qty']), '未知'),
                 $moneyOr($qtyDiff === null ? null : $this->roundQty($qtyDiff), '未知'),
                 $moneyOr($row['unit_cost'] === null ? null : $this->roundMoney($row['unit_cost']), '未组价'),
-                $moneyOr($row['target_cost'] === null ? null : $this->roundMoney($row['target_cost']), '未组价'),
+                $moneyOr($row['target_cost'] === null ? null : $this->roundMoney($row['target_cost']), $row['unit_cost'] === null ? '未组价' : '未测算量'),
                 $moneyOr($row['actual_cost'] === null ? null : $this->roundMoney($row['actual_cost']), '未归集'),
                 $moneyOr($row['diff'] === null ? null : $this->roundMoney($row['diff']), '—'),
                 $statusLabels[$row['status']] ?? '未知',
@@ -326,7 +623,7 @@ final class CostComparisonService
                 '',
                 '',
                 '',
-                $hasTarget ? $this->roundMoney($targetTotal) : '未组价',
+                $hasTarget ? $this->roundMoney($targetTotal) : '未测算量',
                 $hasActual ? $this->roundMoney($actualTotal) : '未接入',
                 $totalDiff2 === null ? '—' : $this->roundMoney($totalDiff2),
                 '',
@@ -337,12 +634,12 @@ final class CostComparisonService
         }
         $sheet2 = [
             'name' => '测算与实际成本',
-            'headers' => ['分类', '材料编码', '材料', '单位', '清单量', '测算量', '量差(清单-测算)', '组价单价', '测算成本', '实际成本', '差额(测算-实际)', '状态'],
+            'headers' => ['分类', '材料编码', '材料', '单位', '清单量', '测算量', '量差(清单-测算)', 'BOM单价', '测算成本(=BOM×测算量)', '实际成本', '差额(测算-实际)', '状态'],
             'rows' => $sheet2Rows,
             'options' => [
                 'title' => '测算成本与实际成本 · ' . $projectName,
-                'meta' => [$printedAt, $filterLine, $metaLine],
-                'fixedWidths' => [0 => 14.0, 1 => 16.0, 2 => 30.0, 3 => 8.0, 4 => 11.0, 5 => 11.0, 6 => 15.0, 7 => 12.0, 8 => 14.0, 9 => 14.0, 10 => 16.0, 11 => 12.0],
+                'meta' => [$printedAt, $filterLine, $metaLine, '测算成本＝BOM单价×测算量；没录测算量的材料写「未测算量」，不拿清单量顶替'],
+                'fixedWidths' => [0 => 14.0, 1 => 16.0, 2 => 30.0, 3 => 8.0, 4 => 11.0, 5 => 11.0, 6 => 15.0, 7 => 12.0, 8 => 20.0, 9 => 14.0, 10 => 16.0, 11 => 12.0],
                 'highlightRows' => $dataCount2 > 0 ? [7 + $dataCount2] : [],
                 'accentCells' => $sheet2Accents,
             ],
@@ -380,7 +677,73 @@ final class CostComparisonService
             ],
         ];
 
-        return [$sheet1, $sheet2, $sheet3];
+        return [$sheet1, $sheet2, $sheet3, $this->threePriceSheet($projectId, $projectName, $printedAt, $filterLine)];
+    }
+
+    /**
+     * 第四张表：按材料的三价对比（清单单价 / 测算单价 / 实际单价），与页面第四节同源。
+     *
+     * @return array{name: string, headers: array<int,string>, rows: array<int,array<int,mixed>>, options: array<string,mixed>}
+     */
+    private function threePriceSheet(int $projectId, string $projectName, string $printedAt, string $filterLine): array
+    {
+        $three = $this->threePriceReport($projectId);
+        $actualConnected = (bool) $three['actual_connected'];
+
+        $rows = [];
+        $accents = [];
+        $statusLabels = [
+            'collected' => '已归集',
+            'uncollected' => '未归集实际',
+            'unpriced' => '未组价',
+            'unestimated' => '未测算量',
+        ];
+        foreach ($three['rows'] as $row) {
+            $rows[] = [
+                (string) $row['group_name'],
+                (string) $row['material_code'],
+                (string) $row['material_name'],
+                (string) $row['unit'],
+                (int) $row['boq_items'],
+                $this->roundQty($row['boq_qty']),
+                $row['boq_unit_price'] === null ? '未知' : $this->roundMoney($row['boq_unit_price']),
+                $this->roundMoney($row['boq_amount'] ?? 0.0),
+                $row['est_qty'] === null ? '未录入' : $this->roundQty($row['est_qty']),
+                $row['measured_unit_cost'] === null ? '未组价' : $this->roundMoney($row['measured_unit_cost']),
+                $row['measured_amount'] === null ? ($row['measured_unit_cost'] === null ? '未组价' : '未测算量') : $this->roundMoney($row['measured_amount']),
+                $row['actual_amount'] === null
+                    ? ($actualConnected ? '未归集' : '未接入')
+                    : $this->roundMoney($row['actual_amount']),
+                $row['diff_cost'] === null ? '—' : $this->roundMoney($row['diff_cost']),
+                $row['diff_actual'] === null
+                    ? ($actualConnected ? '未归集' : '未接入')
+                    : $this->roundMoney($row['diff_actual']),
+                $statusLabels[$row['status']] ?? '未知',
+            ];
+            $rowNumber = 7 + count($rows) - 1;
+            if (($accent = $this->accentFor($row['diff_cost'] ?? null)) !== null) {
+                $accents['M' . $rowNumber] = $accent;
+            }
+            if (($accent = $this->accentFor($row['diff_actual'] ?? null)) !== null) {
+                $accents['N' . $rowNumber] = $accent;
+            }
+        }
+
+        return [
+            'name' => '三价对比(按材料)',
+            'headers' => ['专业', '材料编码', '材料', '单位', '清单项', '清单量', '清单单价', '清单合价', '测算量', 'BOM单价', '测算成本', '实际净额', '清单-测算', '清单-实际', '状态'],
+            'rows' => $rows,
+            'options' => [
+                'title' => '三价对比 · ' . $projectName,
+                'meta' => [
+                    $printedAt,
+                    '范围: 全部专业 · 三价对比不随页面上方的专业筛选收敛',
+                    '口径: 清单合价＝清单量×甲方综合单价（不含税）；测算成本＝BOM单价（组价成本单价）×测算量；实际净额＝实际费用记录净额；清单-测算含「清单量 vs 测算量」的量差，差额正绿负红',
+                ],
+                'fixedWidths' => [0 => 18.0, 1 => 16.0, 2 => 30.0, 3 => 8.0, 4 => 8.0, 5 => 12.0, 6 => 12.0, 7 => 14.0, 8 => 10.0, 9 => 12.0, 10 => 14.0, 11 => 14.0, 12 => 14.0, 13 => 14.0, 14 => 12.0],
+                'accentCells' => $accents,
+            ],
+        ];
     }
 
     /**
@@ -610,10 +973,8 @@ final class CostComparisonService
         foreach (array_keys($actual) as $materialId) {
             $ids[(int) $materialId] = true;
         }
-        if ($discipline === '') {
-            foreach (array_keys($estimated) as $materialId) {
-                $ids[(int) $materialId] = true;
-            }
+        foreach (array_keys($estimated) as $materialId) {
+            $ids[(int) $materialId] = true;
         }
         if ($discipline !== '') {
             $ids = array_intersect_key($ids, $referenced);
@@ -643,14 +1004,18 @@ final class CostComparisonService
             }
             $unitCost = $costing[$materialId] ?? null;
             $qty = $boqQty[$materialId] ?? null;
-            $target = ($unitCost !== null && $qty !== null) ? $unitCost * $qty : null;
+            $estimateQty = $estimated[$materialId] ?? null;
+            // 目标成本＝BOM 单价×测算量；没录测算量就没有目标成本，不拿清单量顶替。
+            $target = ($unitCost !== null && $estimateQty !== null) ? $unitCost * (float) $estimateQty : null;
             $net = $actual[$materialId] ?? null;
             if ($target === null && $net === null) {
                 continue;
             }
 
-            if ($target === null) {
+            if ($unitCost === null) {
                 $status = 'unpriced';
+            } elseif ($estimateQty === null) {
+                $status = 'unestimated';
             } elseif ($net === null) {
                 $status = 'uncollected';
             } else {
@@ -666,7 +1031,7 @@ final class CostComparisonService
                 'category_sort' => (int) $material['category_sort'],
                 'boq_items' => $boqItems[$materialId] ?? null,
                 'boq_qty' => $qty,
-                'estimate_qty' => $estimated[$materialId] ?? null,
+                'estimate_qty' => $estimateQty === null ? null : (float) $estimateQty,
                 'unit_cost' => $unitCost,
                 'target_cost' => $target,
                 'actual_cost' => $net,

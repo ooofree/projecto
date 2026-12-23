@@ -1,0 +1,287 @@
+<?php
+ob_start();
+require __DIR__ . '/_nav.php';
+
+/**
+ * 单专业三价对比（按材料、按金额）：从「清单成本对比」第四节的导航进入，一个专业一页。
+ *
+ * 口径由 CostComparisonService::threePriceDiscipline() 统一给出，页面不另算：
+ * - 清单合价＝清单量×甲方综合单价（不含税），同一材料多条清单项按量加总；
+ * - 测算成本＝BOM 单价（组价成本单价）× 测算数量，不是清单量；没录测算量的材料写「未测算量」；
+ * - 实际净额＝实际费用记录净额；实际单价＝净额÷清单量（记录只存金额，属推算值）。
+ * - 缺值写文字占位，不画 0 柱；差额只在一端都有值时给，正绿负红。
+ */
+
+$group = $threePrice['group'] ?? null;
+$groups = $threePrice['groups'] ?? [];
+$rows = $threePrice['rows'] ?? [];
+$actualConnected = (bool) ($threePrice['actual_connected'] ?? false);
+
+require __DIR__ . '/_costcmp-format.php';
+
+$currentCode = (string) ($group['code'] ?? '');
+$groupName = (string) ($group['name'] ?? '专业');
+$materialCount = count($rows);
+$itemCount = 0;
+$pricedCount = 0;
+$measuredCount = 0;
+$collectedCount = 0;
+$boqTotal = 0.0;
+$measuredBoqTotal = 0.0;
+$measuredTotal = 0.0;
+$actualTotal = 0.0;
+$maxAmount = 0.0;
+foreach ($rows as $row) {
+    $itemCount += (int) $row['boq_items'];
+    if ($row['measured_unit_cost'] !== null) {
+        $pricedCount++;
+    }
+    if ($row['measured_amount'] !== null) {
+        $measuredCount++;
+        $measuredTotal += (float) $row['measured_amount'];
+        $measuredBoqTotal += (float) $row['boq_amount'];
+    }
+    if ($row['status'] === 'collected') {
+        $collectedCount++;
+    }
+    $boqTotal += (float) $row['boq_amount'];
+    if ($row['actual_amount'] !== null) {
+        $actualTotal += (float) $row['actual_amount'];
+    }
+    foreach (['boq_amount', 'measured_amount', 'actual_amount'] as $key) {
+        if ($row[$key] !== null) {
+            $maxAmount = max($maxAmount, (float) $row[$key]);
+        }
+    }
+}
+?>
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">项目清单 · 三价对比 · 按材料</p>
+        <h1><?= $escape($groupName) ?> · 三价对比</h1>
+        <p class="muted">
+            项目：<?= $escape($currentProject['project_name']) ?>。
+            每个材料并列三笔金额：清单合价 / 测算成本 / 实际净额。回到
+            <a href="?page=cost-comparison">清单成本对比</a>。
+        </p>
+    </div>
+</section>
+
+<section class="panel">
+    <nav class="costcmp-tabs" aria-label="切换专业">
+        <?php foreach ($groups as $tab): ?>
+            <a class="costcmp-tab<?= $tab['code'] === $currentCode ? ' is-active' : '' ?>"
+               href="?page=cost-comparison-discipline&amp;discipline=<?= $escape(rawurlencode($tab['code'])) ?>">
+                <?= $escape($tab['name']) ?><i class="costcmp-tab__count"><?= count($tab['materials']) ?></i>
+            </a>
+        <?php endforeach; ?>
+    </nav>
+
+    <div class="costcmp-metrics costcmp-metrics--compact">
+        <div class="costcmp-metric">
+            <span class="costcmp-metric__label">清单合价</span>
+            <span class="costcmp-metric__value"><?= $escape(number_format($boqTotal, 2)) ?></span>
+            <span class="costcmp-metric__sub"><?= $materialCount ?> 个材料 · <?= $itemCount ?> 项清单（不含税）</span>
+        </div>
+        <div class="costcmp-metric">
+            <span class="costcmp-metric__label">测算成本（BOM×测算量）</span>
+            <span class="costcmp-metric__value<?= $measuredCount === 0 ? ' is-unknown' : '' ?>"><?= $measuredCount === 0 ? '未测算' : $escape(number_format($measuredTotal, 2)) ?></span>
+            <span class="costcmp-metric__sub"><?= $measuredCount ?>/<?= $materialCount ?> 个材料有测算量，已组价 <?= $pricedCount ?> 个</span>
+        </div>
+        <div class="costcmp-metric">
+            <span class="costcmp-metric__label">实际净额</span>
+            <?php if ($actualConnected): ?>
+                <span class="costcmp-metric__value"><?= $escape(number_format($actualTotal, 2)) ?></span>
+                <span class="costcmp-metric__sub"><?= $collectedCount ?>/<?= $materialCount ?> 个材料已归集</span>
+            <?php else: ?>
+                <span class="costcmp-metric__value is-unknown">未接入</span>
+                <span class="costcmp-metric__sub">本项目还没有实际费用记录</span>
+            <?php endif; ?>
+        </div>
+        <div class="costcmp-metric">
+            <span class="costcmp-metric__label">清单 − 测算</span>
+            <?php if ($measuredCount === 0): ?>
+                <span class="costcmp-metric__value is-unknown">未测算</span>
+                <span class="costcmp-metric__sub">没有测算成本可比</span>
+            <?php else: ?>
+                <span class="costcmp-metric__value<?= $signClass($measuredBoqTotal - $measuredTotal) ?>"><?= $escape(number_format($measuredBoqTotal - $measuredTotal, 2)) ?></span>
+                <span class="costcmp-metric__sub">只比已测算的 <?= $measuredCount ?> 个材料：清单 <?= $escape(number_format($measuredBoqTotal, 2)) ?> − 测算</span>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <div class="costcmp-legend">
+        <span><i class="is-boq" aria-hidden="true"></i>清单合价（清单量×综合单价）</span>
+        <span><i class="is-measured" aria-hidden="true"></i>测算成本（BOM单价×测算量）</span>
+        <span><i class="is-actual" aria-hidden="true"></i>实际净额</span>
+    </div>
+
+    <?php if ($rows === []): ?>
+        <p class="empty-state">
+            该专业的清单项都还没挂材料，单价拆不到材料上；先到<a href="?page=tender-list">招标清单</a>把清单项挂到材料，这一页会自动出柱。
+        </p>
+    <?php else: ?>
+        <?php
+        // 一行一个材料：左侧单行材料名，右侧三根金额条（清单合价 / 测算成本 / 实际净额）共用一根比例尺；
+        // 顶部画金额刻度 + 网格线，条尾标金额，行高压到 30，41 个材料也只是一屏半。
+        $labelW = 232.0;
+        $areaW = 640.0;
+        $padR = 98.0;   // 右侧只留条尾金额，整图 970 宽，一屏放得下不用横向滚
+        $topAxis = 22.0;
+        $rowH = 34.0;
+        $barH = 6.0;
+        $gapY = 5.5;
+        $barTop = 2.5;
+        $chartW = $labelW + $areaW + $padR;
+        $chartH = $topAxis + $materialCount * $rowH + 10.0;
+        $fmt = static fn (float $value): string => rtrim(rtrim(sprintf('%.1F', $value), '0'), '.');
+        $barWidth = static function ($value) use ($maxAmount, $areaW): float {
+            if ($value === null || $maxAmount <= 0.0) {
+                return 0.0;
+            }
+
+            return max(2.0, min($areaW, (float) $value / $maxAmount * $areaW));
+        };
+        // 条尾金额：一万以上折万元，避免 90,699.71 这种长数字把图撑宽。
+        $compactAmount = static function (?float $value): string {
+            if ($value === null) {
+                return '—';
+            }
+            if (abs($value) >= 10000) {
+                return number_format($value / 10000, 2) . ' 万';
+            }
+
+            return number_format($value, 0);
+        };
+        $ticks = [0.0, 0.25, 0.5, 0.75, 1.0];
+        ?>
+        <div class="costcmp-three costcmp-three--single">
+            <div class="costcmp-three__scroll">
+                <svg viewBox="0 0 <?= $fmt($chartW) ?> <?= $fmt($chartH) ?>"
+                     role="img" aria-label="<?= $escape($groupName . ' 每个材料的清单合价、测算成本与实际净额横向对比图') ?>">
+                    <?php foreach ($ticks as $tick): ?>
+                        <?php
+                        $tickX = $labelW + $areaW * $tick;
+                        $anchor = $tick <= 0.0 ? 'start' : ($tick >= 1.0 ? 'end' : 'middle');
+                        ?>
+                        <line class="cmp-grid<?= $tick <= 0.0 ? ' cmp-grid--base' : '' ?>" x1="<?= $fmt($tickX) ?>" y1="<?= $fmt($topAxis - 6) ?>"
+                              x2="<?= $fmt($tickX) ?>" y2="<?= $fmt($chartH - 4) ?>" />
+                        <text class="cmp-axis" x="<?= $fmt($tickX) ?>" y="<?= $fmt($topAxis - 10) ?>" text-anchor="<?= $anchor ?>"><?= $escape($compactAmount($maxAmount * $tick)) ?></text>
+                    <?php endforeach; ?>
+
+                    <?php foreach ($rows as $index => $row): ?>
+                        <?php
+                        $rowTop = $topAxis + $index * $rowH;
+                        $name = (string) $row['material_name'];
+                        $label = mb_strlen($name, 'UTF-8') > 20 ? mb_substr($name, 0, 20, 'UTF-8') . '…' : $name;
+                        // 缺值只画 26 宽的虚线短柱、不写文字：三行同款小字会把整张图糊掉，具体状态看下方明细表。
+                        $bars = [
+                            ['key' => 'boq_amount', 'class' => 'cmp-bar-boq'],
+                            ['key' => 'measured_amount', 'class' => 'cmp-bar-measured'],
+                            ['key' => 'actual_amount', 'class' => 'cmp-bar-actual'],
+                        ];
+                        ?>
+                        <text class="cmp-label" x="<?= $fmt($labelW - 10) ?>" y="<?= $fmt($rowTop + $rowH / 2 + 3.6) ?>"
+                              text-anchor="end"><?= $escape($label) ?></text>
+                        <?php foreach ($bars as $barIndex => $bar): ?>
+                            <?php
+                            $barY = $rowTop + $barTop + $barIndex * ($barH + $gapY);
+                            $value = $row[$bar['key']];
+                            ?>
+                            <?php
+                            if ($value === null) {
+                                continue;
+                            }
+                            $width = $barWidth($value);
+                            ?>
+                            <rect class="<?= $escape($bar['class']) ?>" x="<?= $fmt($labelW) ?>" y="<?= $fmt($barY) ?>"
+                                  width="<?= $fmt($width) ?>" height="<?= $fmt($barH) ?>" rx="2" />
+                            <text class="cmp-value"
+                                  x="<?= $fmt($labelW + $width + 6) ?>"
+                                  y="<?= $fmt($barY + $barH / 2 + 3.1) ?>"
+                                  text-anchor="start"><?= $escape($compactAmount((float) $value)) ?></text>
+                        <?php endforeach; ?>
+
+                    <?php endforeach; ?>
+                </svg>
+            </div>
+            <p class="costcmp-note">
+                柱长按该专业最大金额缩放（顶部是金额刻度）；三根柱都是金额（元），不做单价换算。只画有值的柱——测算缺值＝未组价 / 未测算量，实际缺值＝<?= $actualConnected ? '未归集' : '未接入' ?>，逐条状态在下方明细表里。
+            </p>
+        </div>
+    <?php endif; ?>
+</section>
+
+<section class="panel">
+    <div class="panel-heading">
+        <div>
+            <h2><?= $escape($groupName) ?> · 三价明细</h2>
+            <span class="muted">
+                <?= $materialCount ?> 个材料，按材料名连续排列（不分段、不再拆清单项）；差额正绿负红
+            </span>
+        </div>
+    </div>
+    <?php if ($rows === []): ?>
+        <p class="empty-state">没有可对比的材料。</p>
+    <?php else: ?>
+        <div class="table-scroll">
+            <table class="costcmp-table costcmp-table--wide">
+                <thead>
+                <tr>
+                    <th>材料编码</th>
+                    <th>材料</th>
+                    <th>单位</th>
+                    <th class="costcmp-num">清单量</th>
+                    <th class="costcmp-num">清单单价</th>
+                    <th class="costcmp-num">清单合价</th>
+                    <th class="costcmp-num">测算量</th>
+                    <th class="costcmp-num">BOM单价</th>
+                    <th class="costcmp-num">测算成本</th>
+                    <th class="costcmp-num">实际净额</th>
+                    <th class="costcmp-num">清单−测算</th>
+                    <th class="costcmp-num">清单−实际</th>
+                </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($rows as $row): ?>
+                    <tr>
+                        <td class="costcmp-code"><?= $escape($row['material_code']) ?></td>
+                        <td><?= $escape($row['material_name']) ?></td>
+                        <td><?= $escape($unitLabel($row['unit'])) ?></td>
+                        <td class="costcmp-num"><?= $number($row['boq_qty'], 2) ?></td>
+                        <td class="costcmp-num"><?= $moneyOr($row['boq_unit_price'], '未知') ?></td>
+                        <td class="costcmp-num"><?= $money($row['boq_amount']) ?></td>
+                        <td class="costcmp-num"><?= $row['est_qty'] === null ? '<span class="muted">未录入</span>' : $number($row['est_qty'], 2) ?></td>
+                        <td class="costcmp-num"><?= $moneyOr($row['measured_unit_cost'], '未组价') ?></td>
+                        <td class="costcmp-num"><?= $moneyOr($row['measured_amount'], $row['measured_unit_cost'] === null ? '未组价' : '未测算量') ?></td>
+                        <td class="costcmp-num"><?= $moneyOr($row['actual_amount'], $actualConnected ? '未归集' : '未接入') ?></td>
+                        <td class="costcmp-num"><?= $signedMoney($row['diff_cost'], $row['measured_unit_cost'] === null ? '未组价' : '未测算量') ?></td>
+                        <td class="costcmp-num"><?= $signedMoney($row['diff_actual'], $actualConnected ? '未归集' : '未接入') ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                <tr class="costcmp-total">
+                    <td colspan="5">合计（<?= $materialCount ?> 个材料）</td>
+                    <td class="costcmp-num"><?= $money($boqTotal) ?></td>
+                    <td class="costcmp-num">—</td>
+                    <td class="costcmp-num">—</td>
+                    <td class="costcmp-num"><?= $measuredCount === 0 ? '<span class="muted">未测算</span>' : $money($measuredTotal) ?></td>
+                    <td class="costcmp-num"><?= $actualConnected ? $money($actualTotal) : '<span class="muted">未接入</span>' ?></td>
+                    <td class="costcmp-num"><?= $measuredCount === 0 ? '<span class="muted">—</span>' : $signedMoney($measuredBoqTotal - $measuredTotal) ?></td>
+                    <td class="costcmp-num"><?= $actualConnected ? $signedMoney($boqTotal - $actualTotal) : '<span class="muted">未接入</span>' ?></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+    <p class="costcmp-note costcmp-note--inset">
+        · <b>清单合价</b>＝Σ(清单量×甲方综合单价)，不含税；同一材料多条清单项直接加总。<br>
+        · <b>测算成本</b>＝BOM 单价（组价结果行 Σ 数量×不含税单价）×<b>测算数量</b>；没录测算量写「未测算量」，不拿清单量顶替。<br>
+        · <b>实际净额</b>＝实际费用记录净额（原记录＋冲销＋调整）；实际单价＝净额÷清单量是推算值，仅供参考。<br>
+        · 差额＝清单合价−测算成本，<b>含量差</b>（清单量与测算量不同），只在已测算的材料上给；合计行的「清单−测算」也只汇总这批材料，
+        免得把没测算量的清单价算成节余。正数（清单价高于成本）绿字、负数红字，0 与缺值不着色。
+    </p>
+</section>
+<?php
+$content = ob_get_clean();
+$pageStyles = [['module' => 'material.management', 'file' => 'cost-comparison.css', 'version' => $moduleAssetVersions['cost-comparison.css'] ?? '0']];
+require dirname(__DIR__, 3) . '/views/layout.php';

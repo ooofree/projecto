@@ -67,6 +67,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'material-cost-summary' => $this->materialCostSummaryIndex($input),
             'cost_summary.export' => $this->exportCostSummary($input),
             'cost-comparison' => $this->costComparisonIndex($input),
+            'cost-comparison-discipline' => $this->costComparisonDisciplineIndex($input),
             'cost_comparison.export' => $this->exportCostComparison($input),
             'category.save' => $this->saveCategory($input),
             'category.delete' => $this->deleteCategory($input),
@@ -726,7 +727,36 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'title' => '清单成本对比',
             'currentProject' => $project,
             'report' => $this->costComparison->report($projectId, $filters['discipline']),
+            'threePrice' => $this->costComparison->threePriceReport($projectId),
             'filters' => $filters,
+            'moduleAssetVersions' => [
+                'cost-comparison.css' => $this->context->assetVersion('material.management', 'cost-comparison.css'),
+            ],
+            'nav' => $this->nav(),
+        ]);
+    }
+
+    /**
+     * 单专业三价对比页（一个专业一页）：入口是清单成本对比第四节的导航。
+     * 数据仍由 CostComparisonService 统一聚合，页面不另算一套。
+     */
+    private function costComparisonDisciplineIndex(array $input): PluginResponse
+    {
+        Support::requirePermission($this->context->db, 'view_tenders');
+        Support::requirePermission($this->context->db, 'view_projects');
+        $project = $this->context->requireCurrentProject();
+        $projectId = (int) $project['project_id'];
+        $requested = is_string($input['discipline'] ?? null) ? trim((string) $input['discipline']) : '';
+
+        $threePrice = $this->costComparison->threePriceDiscipline($projectId, $requested);
+        $group = $threePrice['group'];
+        $groupName = $group === null ? '专业' : (string) $group['name'];
+
+        return $this->context->view('cost-comparison-discipline.php', [
+            'title' => $groupName . ' · 三价对比',
+            'currentProject' => $project,
+            'threePrice' => $threePrice,
+            'discipline' => $group === null ? '' : (string) $group['code'],
             'moduleAssetVersions' => [
                 'cost-comparison.css' => $this->context->assetVersion('material.management', 'cost-comparison.css'),
             ],

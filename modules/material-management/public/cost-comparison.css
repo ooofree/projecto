@@ -142,6 +142,34 @@
     font-size: 10px;
 }
 
+.costcmp-chart .cmp-grid {
+    stroke: var(--border, #e5e8ee);
+    stroke-width: 1;
+    shape-rendering: crispEdges;
+}
+.costcmp-chart .cmp-grid--base {
+    stroke: var(--border-strong, #cfd4dd);
+}
+.costcmp-chart .cmp-value {
+    fill: var(--text-secondary);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+}
+.costcmp-chart .cmp-value--in {
+    fill: #ffffff;
+}
+.costcmp-chart-scroll {
+    overflow-x: auto;
+}
+.costcmp-chart-scroll svg {
+    min-width: 760px;
+}
+.costcmp-legend .is-empty {
+    background: transparent;
+    border: 1px dashed var(--border-strong);
+    border-radius: 3px;
+}
+
 /* 差额着色（2026-12-23）：正数绿=有节余/利润，负数红=超出清单价/超支。
    色号与导出 Excel 的绿/红字同源；body.theme-dark 下换成高亮值保住对比度。 */
 :root {
@@ -169,6 +197,315 @@ body.theme-dark {
 .costcmp-num .is-pos,
 .costcmp-num .is-neg {
     font-weight: 650;
+}
+
+/* 三价对比（2026-12-23）：专业导航 + 每材料三根横向柱 + 连续明细表 */
+.costcmp-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 14px;
+    margin: 0 0 4px;
+}
+
+.costcmp-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    color: var(--text-secondary);
+    font-size: .75rem;
+    font-weight: 620;
+    text-decoration: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+}
+
+.costcmp-tab:hover {
+    color: var(--accent-text);
+    border-color: var(--brand-border-soft);
+    background: var(--brand-soft);
+}
+
+.costcmp-tab.is-plain {
+    color: var(--text-tertiary);
+    border-style: dashed;
+}
+
+.costcmp-tab__count {
+    padding: 0 5px;
+    color: var(--text-tertiary);
+    font-size: .6875rem;
+    font-style: normal;
+    font-weight: 650;
+    background: var(--status-neutral-bg);
+    border-radius: 999px;
+}
+
+.costcmp-three {
+    padding: 10px 14px 4px;
+    scroll-margin-top: 12px;
+}
+
+.costcmp-three + .costcmp-three {
+    border-top: 1px dashed var(--border);
+}
+
+.costcmp-three__title {
+    margin: 6px 0 4px;
+    font-size: .8125rem;
+    font-weight: 700;
+}
+
+.costcmp-three__title .muted {
+    margin-left: 6px;
+    font-size: .6875rem;
+    font-weight: 500;
+}
+
+.costcmp-three svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-width: 970px;
+}
+
+.costcmp-three__scroll {
+    overflow-x: auto;
+}
+
+.costcmp-three__scroll svg {
+    min-width: 970px;
+}
+
+.costcmp-three .cmp-axis {
+    fill: var(--text-tertiary);
+    font-size: 9.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.costcmp-three .cmp-grid {
+    stroke: var(--border, #e5e8ee);
+    stroke-width: 1;
+    shape-rendering: crispEdges;
+}
+
+.costcmp-three .cmp-grid--base {
+    stroke: var(--border-strong, #cfd4dd);
+}
+
+.costcmp-three .cmp-value--in {
+    fill: #ffffff;
+}
+
+.costcmp-three .cmp-notch {
+    fill: transparent;
+    stroke: var(--border-strong, #cfd4dd);
+    stroke-dasharray: 3 2;
+}
+
+.costcmp-three .cmp-label {
+    fill: var(--text-secondary);
+    font-size: 10.5px;
+    font-weight: 600;
+}
+
+.costcmp-three .cmp-unit,
+.costcmp-three .cmp-missing {
+    fill: var(--text-tertiary);
+    font-size: 8.5px;
+}
+
+.costcmp-three .cmp-value {
+    fill: var(--text-tertiary);
+    font-size: 8.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.costcmp-three .cmp-bar-boq {
+    fill: var(--brand);
+}
+
+.costcmp-three .cmp-bar-measured {
+    fill: var(--status-purple-text);
+}
+
+.costcmp-three .cmp-bar-actual {
+    fill: var(--status-warning-text);
+}
+
+.costcmp-legend .is-boq {
+    background: var(--brand);
+}
+
+.costcmp-legend .is-measured {
+    background: var(--status-purple-text);
+}
+
+.costcmp-legend .is-notch {
+    background: transparent;
+    border: 1px dashed var(--border-strong);
+}
+
+.costcmp-three-table {
+    padding: 6px 14px 14px;
+    scroll-margin-top: 12px;
+}
+
+.costcmp-code {
+    color: var(--text-tertiary);
+    font-size: .75rem;
+    white-space: nowrap;
+}
+
+/* 专业导航：清单成本对比页第四节的入口卡片（点进去是单专业独立页） */
+.costcmp-dir {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px;
+    padding: 4px 17px 6px;
+}
+
+.costcmp-dir__item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 12px 14px;
+    color: var(--text-primary);
+    text-decoration: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+
+.costcmp-dir__item:hover {
+    border-color: var(--brand-border-soft);
+    background: var(--brand-soft);
+}
+
+.costcmp-dir__name {
+    font-size: .9375rem;
+    font-weight: 700;
+}
+
+.costcmp-dir__meta {
+    color: var(--text-tertiary);
+    font-size: .6875rem;
+    line-height: 1.45;
+}
+
+.costcmp-dir__go {
+    margin-top: 4px;
+    color: var(--accent-text);
+    font-size: .6875rem;
+    font-weight: 650;
+}
+
+.costcmp-dir__item.is-empty {
+    border-style: dashed;
+    background: transparent;
+}
+
+.costcmp-dir__item.is-empty .costcmp-dir__go {
+    color: var(--text-tertiary);
+}
+
+/* 单专业页：当前专业高亮，图放大到 700 宽 */
+.costcmp-tab.is-active {
+    color: var(--accent-text);
+    background: var(--brand-soft);
+    border-color: var(--brand-border-soft);
+}
+
+.costcmp-three--single {
+    padding: 6px 14px 10px;
+}
+
+.costcmp-three--single svg {
+    max-width: 100%;
+}
+
+.costcmp-metrics--compact {
+    margin: 10px 0 4px;
+    padding: 0 14px;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+/* 单专业页明细表：14 列，给材料名留出宽度，其余列不换行 */
+/* 单专业页明细表：13 列塞不进版面，交给容器横向滚动，材料名单独给宽度 */
+.panel .table-scroll {
+    overflow-x: auto;
+}
+
+.costcmp-table--wide {
+    width: 1150px;
+    min-width: 1150px;
+    font-size: .74rem;
+    table-layout: fixed;
+}
+
+.costcmp-table--wide th,
+.costcmp-table--wide td {
+    padding: 7px 9px;
+    overflow-wrap: break-word;
+}
+
+.costcmp-table--wide th:nth-child(1) { width: 80px; }
+.costcmp-table--wide th:nth-child(2) { width: 200px; }
+.costcmp-table--wide th:nth-child(3) { width: 44px; }
+.costcmp-table--wide th:nth-child(4) { width: 64px; }
+.costcmp-table--wide th:nth-child(5) { width: 74px; }
+.costcmp-table--wide th:nth-child(6) { width: 90px; }
+.costcmp-table--wide th:nth-child(7) { width: 64px; }
+.costcmp-table--wide th:nth-child(8) { width: 74px; }
+.costcmp-table--wide th:nth-child(9) { width: 90px; }
+.costcmp-table--wide th:nth-child(10) { width: 86px; }
+.costcmp-table--wide th:nth-child(11) { width: 88px; }
+.costcmp-table--wide th:nth-child(12) { width: 88px; }
+
+.costcmp-table--wide td:nth-child(2) {
+    line-height: 1.35;
+    white-space: normal;
+}
+
+/* 表二（测算与实际，材料维度）12 列：固定列宽，避免材料名被挤成一字一行 */
+.costcmp-table--materials {
+    width: 1000px;
+    min-width: 1000px;
+    font-size: .74rem;
+    table-layout: fixed;
+}
+
+.costcmp-table--materials th,
+.costcmp-table--materials td {
+    padding: 7px 9px;
+    overflow-wrap: break-word;
+}
+
+.costcmp-table--materials th:nth-child(1) { width: 66px; }
+.costcmp-table--materials th:nth-child(2) { width: 96px; }
+.costcmp-table--materials th:nth-child(3) { width: 164px; }
+.costcmp-table--materials th:nth-child(4) { width: 40px; }
+.costcmp-table--materials th:nth-child(5) { width: 64px; }
+.costcmp-table--materials th:nth-child(6) { width: 64px; }
+.costcmp-table--materials th:nth-child(7) { width: 80px; }
+.costcmp-table--materials th:nth-child(8) { width: 70px; }
+.costcmp-table--materials th:nth-child(9) { width: 100px; }
+.costcmp-table--materials th:nth-child(10) { width: 80px; }
+.costcmp-table--materials th:nth-child(11) { width: 78px; }
+.costcmp-table--materials th:nth-child(12) { width: 100px; }
+
+.costcmp-table--materials td:nth-child(3) {
+    line-height: 1.35;
+    white-space: normal;
+}
+
+/* 单专业页明细表底部的合计行 */
+.costcmp-table tbody tr.costcmp-total td {
+    font-weight: 700;
+    background: var(--surface-2, #f5f7f9);
+    border-top: 1px solid var(--border-strong);
 }
 
 .costcmp-note {

@@ -20,5 +20,9 @@ foreach ([
     }
 }
 $navCurrent = (string) ($_GET['page'] ?? '');
+// 单专业三价页是「清单成本对比」的下级页，模块内导航高亮回父入口。
+if ($navCurrent === 'cost-comparison-discipline') {
+    $navCurrent = 'cost-comparison';
+}
 $navLabel = '材料管理';
 require dirname(__DIR__, 3) . '/views/partials/module_nav.php';
