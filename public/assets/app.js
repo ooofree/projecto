@@ -2860,3 +2860,96 @@ for (const search of document.querySelectorAll('[data-list-search]')) {
     }
     apply();
 })();
+
+// 全站滚动位置记忆（2026-12-24）：整站是服务端渲染的多页跳转，任何功能切换
+// 都会重新加载文档，于是「看到第 300 行 → 去别的功能看数 → 回来」每次都被丢回
+// 页面顶部。这里按标签页会话记两份位置：
+//   pages[地址] = 该地址上次离开时的滚动量，用于刷新、筛选提交、前进/后退；
+//   last        = 最近一次离开时的滚动量，切换到别的功能页时沿用（等同原地刷新）。
+// 目标页滚动余量不够（明显比原页短）时不硬压到底部，宁可停在顶部，避免看起来
+// 像“落在页脚”。滚动量是高频事件，写入用 rAF 合并；隐私模式下存储不可用即降级。
+(() => {
+    const STORE_KEY = 'projectO:scroll:v1';
+    const PAGE_LIMIT = 60;
+    const MAX_AGE = 6 * 60 * 60 * 1000;
+    let storage = null;
+    try {
+        storage = window.sessionStorage;
+        storage.getItem(STORE_KEY);
+    } catch {
+        return; // sessionStorage 被禁用：不记忆，页面回到浏览器默认行为
+    }
+
+    const address = () => window.location.pathname + window.location.search;
+    const maxScroll = () => Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const read = () => {
+        try {
+            const parsed = JSON.parse(storage.getItem(STORE_KEY) ?? 'null');
+            if (parsed && typeof parsed === 'object' && parsed.pages && typeof parsed.pages === 'object') return parsed;
+        } catch { /* 存档损坏：按空记录重新开始 */ }
+        return { pages: {}, last: null };
+    };
+    const save = state => {
+        try { storage.setItem(STORE_KEY, JSON.stringify(state)); } catch { /* 配额满或隐私模式：放弃本次记忆 */ }
+    };
+
+    const state = read();
+    let queued = false;
+    const remember = () => {
+        queued = false;
+        const here = address();
+        const y = Math.round(window.scrollY || 0);
+        state.pages[here] = y;
+        state.last = { key: here, y, at: Date.now() };
+        const keys = Object.keys(state.pages);
+        if (keys.length > PAGE_LIMIT) delete state.pages[keys[0]];
+        save(state);
+    };
+    const queueRemember = () => {
+        if (queued) return;
+        queued = true;
+        window.requestAnimationFrame(remember);
+    };
+    window.addEventListener('scroll', queueRemember, { passive: true });
+    window.addEventListener('pagehide', remember);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') remember();
+    });
+
+    const here = address();
+    let target = 0;
+    if (Object.prototype.hasOwnProperty.call(state.pages, here)) {
+        target = Number(state.pages[here]) || 0;
+    } else if (state.last && typeof state.last.y === 'number' && state.last.key !== here
+        && Date.now() - (Number(state.last.at) || 0) < MAX_AGE) {
+        target = state.last.y;
+    }
+    if (target < 40 || window.location.hash) return; // 本来就在顶部，或要跳到锚点
+    // 提交后带 flash 提示回到本页时，提示在页面顶部，恢复滚动会把它挡在屏外。
+    if (document.querySelector('.container > .notice[role="status"]')) return;
+
+    if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+    let settled = false;
+    let tries = 0;
+    // 用户一旦自己滚动/按键/点击，就放弃后续重试，别再把人拽回去。
+    const yieldToUser = () => { settled = true; };
+    ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(type => {
+        window.addEventListener(type, yieldToUser, { passive: true, once: true });
+    });
+
+    const restore = () => {
+        if (settled) return;
+        const max = maxScroll();
+        if (max + 24 < target) {
+            tries += 1;
+            if (tries < 4) window.setTimeout(restore, 120); // 表格/字体撑开高度后再试
+            else settled = true;
+            return;
+        }
+        window.scrollTo({ top: Math.min(target, max), left: 0, behavior: 'instant' });
+        settled = true;
+    };
+    window.requestAnimationFrame(() => window.requestAnimationFrame(restore));
+    window.addEventListener('load', restore, { once: true });
+    window.setTimeout(restore, 200);
+})();

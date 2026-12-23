@@ -837,6 +837,12 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: no
     .auth-card { padding: 25px 20px; }
     .admin-record .form-grid { grid-template-columns: 1fr; }
     .field-wide { grid-column: auto; }
+    /* 手机上控件恢复 34px 触控高度，仍按每行两个控件排，不回到 4 行的竖排。 */
+    .demand-filter > label, .demand-filter > label.field-wide { flex: 1 1 132px; }
+    .demand-filter select, .demand-filter input,
+    .demand-filter-actions .button, .demand-export .button { min-height: 34px; }
+    .demand-filter-actions { flex: 1 1 auto; }
+    .demand-export { flex: 0 0 auto; }
 }
 
 /* == SECTION 5b: MODULE document-management — command board =================
@@ -1794,6 +1800,21 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: no
 .demand-summary-table .demand-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .demand-summary-table .demand-code { white-space: nowrap; }
 .demand-summary-table .demand-spec { max-width: 240px; }
+/* 筛选与导出（2026-12-24）：原本 2 列 grid 的 4 个下拉 + 全宽搜索 + 全宽按钮
+   占掉 4 行，页面一打开就先看到半屏控件。改为一条紧凑工具条：控件按 flex
+   自动换行、控件高 30px，导出按钮与筛选按钮并排在同一行右端，纵向空间让给
+   明细表。导出是 POST 表单，不能嵌在 GET 筛选表单里，因此两者并列为
+   .demand-toolbar 的子项。 */
+.demand-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; margin-block: 0; padding: 10px 0 12px; }
+.demand-toolbar form { margin: 0; }
+.demand-filter { display: flex; flex: 1 1 560px; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; }
+.demand-filter > label { flex: 1 1 124px; gap: 3px; }
+.demand-filter > label.field-wide { flex: 1 1 200px; }
+.demand-filter select, .demand-filter input { min-height: 30px; font-size: .75rem; }
+.demand-filter-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
+.demand-filter-actions .button, .demand-export .button { min-height: 30px; padding: 4px 12px; }
+.demand-export { flex: 0 0 auto; }
+.demand-toolbar-panel .panel-heading { padding: 12px 17px; }
 .section-divider-note { margin: 0; padding: var(--space-2) 0 0; color: var(--text-muted); font-size: .82rem; }
 
 /* == SECTION 5m: MODULE closeout-management — 一屏消项工作台 ================
