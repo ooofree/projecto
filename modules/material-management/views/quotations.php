@@ -76,14 +76,9 @@ $quoteCount = count($quotations);
                 <?php endforeach; ?>
             </select>
         </label>
-        <label class="quote-field">报价口径
-            <select name="price_basis">
-                <option value="tax_included">含税价</option>
-                <option value="tax_excluded">不含税价</option>
-            </select>
-        </label>
         <label class="quote-field">报价单价
             <input type="number" name="purchase_unit_price" min="0" step="0.0001" inputmode="decimal" required placeholder="0.00">
+            <span class="muted">不填税率＝不含税价；填税率＝含税价</span>
         </label>
         <label class="quote-field">币种
             <select name="currency_code" required>
@@ -100,10 +95,11 @@ $quoteCount = count($quotations);
         <label class="quote-field">最小起订量
             <input type="number" name="min_order_quantity" min="0" step="0.0001" inputmode="decimal">
         </label>
-        <label class="quote-field">确认税率
-            <input type="number" name="confirmed_tax_rate" min="0" max="100" step="0.01" inputmode="decimal" value="0">
-            <span class="muted">%，只用于把含税价折成不含税价</span>
+        <label class="quote-field">税率（%）
+            <input type="number" name="confirmed_tax_rate" min="0" max="100" step="0.01" inputmode="decimal" placeholder="如 13">
+            <span class="muted">可留空；填了则按此税率自动算含税价</span>
         </label>
+        <p class="quote-field quote-field--wide muted" data-quote-price-preview></p>
     </template>
 
     <div class="toolbar quote-toolbar">
@@ -120,8 +116,8 @@ $quoteCount = count($quotations);
     </div>
 
     <p class="muted quote-basis-hint">
-        报价按供应商口径录入（含税价或不含税价），系统按税率自动折出「不含税单价」；
-        BOM 成本、招标清单比价、实际消耗比价一律按不含税口径，不再叠加任何税。
+        <b>报价单价一律填不含税单价</b>，这是比价与 BOM 成本的唯一口径。税率只用于算含税价：
+        <b>含税价 = 不含税单价 × (1 + 税率)</b>，随页面实时算出、不落库。招标清单、实际消耗同为不含税口径，可直接相减。
     </p>
 
     <?php if (!$canEdit): ?>
@@ -158,7 +154,7 @@ $quoteCount = count($quotations);
                 )));
                 if (count($groupQuotes) > 1 && count($currencies) === 1) {
                     $prices = array_map(
-                        static fn (array $row): float => (float) ($row['price_ex_tax'] ?? $row['purchase_unit_price']),
+                        static fn (array $row): float => (float) $row['purchase_unit_price'],
                         $groupQuotes
                     );
                     $minPrice = min($prices);
@@ -201,10 +197,10 @@ $quoteCount = count($quotations);
                             <th scope="col">供应商</th>
                             <th scope="col">供应商材料</th>
                             <th scope="col" class="quote-col--soft">报价日期</th>
-                            <th scope="col" class="is-numeric">报价单价</th>
+                            <th scope="col" class="is-numeric">不含税单价</th>
                             <th scope="col" class="is-numeric quote-col--soft">MOQ</th>
                             <th scope="col" class="is-numeric quote-col--optional">税率</th>
-                            <th scope="col" class="is-numeric">不含税单价</th>
+                            <th scope="col" class="is-numeric quote-col--optional">含税单价（自动）</th>
                             <th scope="col" class="is-numeric quote-col--optional">版本</th>
                             <th scope="col">默认</th>
                             <th scope="col" class="actions quote-col--action">操作</th>
@@ -217,12 +213,11 @@ $quoteCount = count($quotations);
                             $currency = (string) ($quote['currency_code'] ?? '');
                             $moq = $quote['min_order_quantity'] === null || $quote['min_order_quantity'] === '' ? null : (string) $quote['min_order_quantity'];
                             $taxPercent = number_format((float) $quote['confirmed_tax_rate'] * 100, 2, '.', '');
-                            $basis = (string) ($quote['price_basis'] ?? 'tax_included');
-                            $basisLabel = $basis === 'tax_excluded' ? '不含税' : '含税';
-                            $priceExTax = $quote['price_ex_tax'] ?? null;
-                            if ($priceExTax === null || $priceExTax === '') {
-                                $priceExTax = (float) $quote['purchase_unit_price'] / (1 + (float) $quote['confirmed_tax_rate']);
-                            }
+                            $hasTax = (float) $quote['confirmed_tax_rate'] > 0;
+                            // 含税价不落库，按「不含税单价 × (1+税率)」现算，仅用于展示。
+                            $priceIncTax = $hasTax
+                                ? (float) $quote['purchase_unit_price'] * (1 + (float) $quote['confirmed_tax_rate'])
+                                : null;
                             $rowSearch = mb_strtolower(implode(' ', [
                                 (string) ($quote['supplier_name'] ?? ''),
                                 (string) ($quote['supplier_material_name'] ?? ''),
@@ -235,11 +230,10 @@ $quoteCount = count($quotations);
                                 'material_id' => (int) $quote['material_id'],
                                 'supplier_material_id' => (int) $quote['supplier_material_id'],
                                 'purchase_unit_price' => (string) $quote['purchase_unit_price'],
-                                'price_basis' => $basis,
                                 'currency_code' => $currency,
                                 'quotation_date' => (string) $quote['quotation_date'],
                                 'min_order_quantity' => (string) ($quote['min_order_quantity'] ?? ''),
-                                'confirmed_tax_rate' => $taxPercent,
+                                'confirmed_tax_rate' => $hasTax ? $taxPercent : '',
                             ];
                         ?>
                         <tr class="quote-row"
@@ -257,15 +251,14 @@ $quoteCount = count($quotations);
                                 <?php endif; ?>
                             </td>
                             <td class="quote-row__date quote-col--soft" data-label="报价日期"><?= $escape($quote['quotation_date']) ?></td>
-                            <td class="is-numeric quote-row__price" data-label="报价单价">
+                            <td class="is-numeric quote-row__price" data-label="不含税单价">
                                 <?= $escape(number_format((float) $quote['purchase_unit_price'], 2, '.', ',')) ?>
                                 <span class="muted"><?= $escape($currency) ?></span>
-                                <span class="muted">（<?= $escape($basisLabel) ?>）</span>
                             </td>
                             <td class="is-numeric quote-col--soft" data-label="MOQ"><?= $moq === null ? '<span class="muted">—</span>' : $escape($moq) ?></td>
-                            <td class="is-numeric quote-col--optional" data-label="税率"><?= $escape($taxPercent) ?>%</td>
-                            <td class="is-numeric quote-row__price-extax" data-label="不含税单价">
-                                <?= $escape(number_format((float) $priceExTax, 2, '.', ',')) ?>
+                            <td class="is-numeric quote-col--optional" data-label="税率"><?= $hasTax ? $escape($taxPercent) . '%' : '<span class="muted">—</span>' ?></td>
+                            <td class="is-numeric quote-col--optional" data-label="含税单价（自动）">
+                                <?= $priceIncTax === null ? '<span class="muted">—</span>' : $escape(number_format($priceIncTax, 2, '.', ',')) ?>
                             </td>
                             <td class="is-numeric quote-col--optional" data-label="版本">v<?= (int) $quote['version'] ?></td>
                             <td data-label="默认">
@@ -308,5 +301,5 @@ $quoteCount = count($quotations);
 </section>
 <?php
 $content = ob_get_clean();
-$pageScripts = [['module' => 'material.management', 'file' => 'quotations.js', 'version' => '1']];
+$pageScripts = [['module' => 'material.management', 'file' => 'quotations.js', 'version' => '3']];
 require dirname(__DIR__, 3) . '/views/layout.php';

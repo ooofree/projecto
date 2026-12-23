@@ -117,7 +117,7 @@ final class MaterialDetailService
     private function quotations(int $projectId, int $materialId): array
     {
         $statement = $this->db->prepare(
-            'SELECT q.quotation_id, q.purchase_unit_price, q.price_basis, q.price_ex_tax,
+            'SELECT q.quotation_id, q.purchase_unit_price,
                     q.quotation_date, q.currency_code,
                     q.min_order_quantity, q.confirmed_tax_rate,
                     sm.supplier_material_code, sm.supplier_material_name, sm.lead_time_days,

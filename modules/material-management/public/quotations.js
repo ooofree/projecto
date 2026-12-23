@@ -53,6 +53,36 @@
 
     search?.addEventListener('input', apply);
 
+    /* ---- 价格预览 ----
+     * 录入的一律是不含税单价；含税价 = 不含税单价 × (1+税率)，只在这里实时算，不入库。 */
+    const money = value => value.toLocaleString('zh-CN', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    });
+
+    const updatePricePreview = form => {
+        const hint = form.querySelector('[data-quote-price-preview]');
+        if (!hint) return;
+        const rawPrice = form.elements.namedItem('purchase_unit_price')?.value ?? '';
+        const rawRate = form.elements.namedItem('confirmed_tax_rate')?.value ?? '';
+        const price = Number.parseFloat(rawPrice);
+        const rate = Number.parseFloat(rawRate);
+        if (!rawPrice || !Number.isFinite(price)) {
+            hint.textContent = '';
+            return;
+        }
+        const taxed = Number.isFinite(rate) && rate > 0;
+        hint.textContent = taxed
+            ? `不含税 ${money(price)} · 含税 ${money(price * (1 + rate / 100))}（税率 ${rate}%）`
+            : `不含税 ${money(price)} · 含税 —（未填税率）`;
+    };
+
+    panel.addEventListener('input', event => {
+        if (!event.target.closest('[name="purchase_unit_price"], [name="confirmed_tax_rate"]')) return;
+        const form = event.target.closest('form');
+        if (form) updatePricePreview(form);
+    });
+
     /* ---- 表单 ---- */
 
     const makeButton = (text, className, attr) => {
@@ -215,6 +245,7 @@
         heading.textContent = `编辑报价 · ${label}`;
         slot.replaceChildren(heading, form);
         slot.hidden = false;
+        updatePricePreview(form);
         form.querySelector('input[name="purchase_unit_price"]')?.focus({ preventScroll: true });
     };
 

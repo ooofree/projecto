@@ -137,20 +137,22 @@ $natureTone = match ($material['business_nature']) {
     <h3 class="drawer-section-title">供应链报价</h3>
     <?php if ($detail['quotations'] !== []): ?>
         <table class="report-table drawer-table">
-            <thead><tr><th>供应商</th><th>品牌</th><th>供应商材料</th><th class="is-numeric">报价单价</th><th class="is-numeric">不含税单价</th><th>币种</th><th>报价日期</th></tr></thead>
+            <thead><tr><th>供应商</th><th>品牌</th><th>供应商材料</th><th class="is-numeric">不含税单价</th><th class="is-numeric">税率</th><th class="is-numeric">含税单价</th><th>币种</th><th>报价日期</th></tr></thead>
             <tbody>
             <?php foreach ($detail['quotations'] as $quotation):
-                $priceExTax = $quotation['price_ex_tax'] ?? null;
-                if ($priceExTax === null || $priceExTax === '') {
-                    $priceExTax = (float) $quotation['purchase_unit_price'] / (1 + (float) $quotation['confirmed_tax_rate']);
-                }
+                $hasTax = (float) $quotation['confirmed_tax_rate'] > 0;
+                // 含税价 = 不含税单价 × (1+税率)，现算不落库。
+                $priceIncTax = $hasTax
+                    ? (float) $quotation['purchase_unit_price'] * (1 + (float) $quotation['confirmed_tax_rate'])
+                    : null;
             ?>
                 <tr<?= (int) $quotation['quotation_id'] === $defaultQuotationId ? ' class="is-default-quotation"' : '' ?>>
                     <td><?= $escape($quotation['supplier_name']) ?></td>
                     <td><?= $escape($quotation['brand_name'] ?? '—') ?></td>
                     <td><?= $escape($quotation['supplier_material_name']) ?></td>
                     <td class="is-numeric"><?= $escape(number_format((float) $quotation['purchase_unit_price'], 2, '.', '')) ?></td>
-                    <td class="is-numeric"><?= $escape(number_format((float) $priceExTax, 2, '.', '')) ?></td>
+                    <td class="is-numeric"><?= $hasTax ? $escape(number_format((float) $quotation['confirmed_tax_rate'] * 100, 2, '.', '')) . '%' : '<span class="muted">—</span>' ?></td>
+                    <td class="is-numeric"><?= $priceIncTax === null ? '<span class="muted">—</span>' : $escape(number_format($priceIncTax, 2, '.', '')) ?></td>
                     <td><?= $escape($quotation['currency_code']) ?></td>
                     <td><?= $escape((string) $quotation['quotation_date']) ?></td>
                 </tr>
