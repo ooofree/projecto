@@ -398,10 +398,12 @@ foreach ($materials as $material) {
                     <input type="hidden" name="composition_id" value="">
                     <input type="hidden" name="parent_material_id" value="">
                     <input type="hidden" name="child_material_id" value="">
-                    <input type="number" name="quantity" min="0.01" step="0.01" value="1.00" required aria-label="数量系数" inputmode="decimal">
-                    <button class="button button-secondary" type="submit">保存系数</button>
+                    <label>净含量<input type="number" name="quantity" min="0.01" step="0.01" value="1.00" required aria-label="净含量" inputmode="decimal"></label>
+                    <label>损耗率%<input type="number" name="loss_rate" min="0" max="999.99" step="0.01" value="0" aria-label="损耗率百分比" inputmode="decimal"></label>
+                    <button class="button button-secondary" type="submit">保存</button>
                 </form>
             </td>
+            <td class="is-numeric" data-composition-effective>1</td>
             <td>
                 <form method="post" action="" data-confirm="确定移除该组成子材料？子材料本身的样品记录不受影响。" data-composition-delete>
                     <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
@@ -478,16 +480,20 @@ foreach ($materials as $material) {
                  data-parent-unit="<?= $escape($material['unit']) ?>">
                 <h3>组成关系（组合父项 · 父—子单层）</h3>
                 <?php $materialCompositions = $compositionsByParent[(int) $material['material_id']] ?? []; ?>
-                <p class="muted">定制整合产品（如玻璃门）由子材料组成，本身默认无需送样，子材料各自独立送样。数量系数 = 每 1 <?= $escape($material['unit']) ?> 父项所需子材料数量（单位取子材料自身单位）；仅支持单层，不能嵌套。组成关系不改变子材料的送样要求。</p>
+                <p class="muted">定制整合产品（如玻璃门）由子材料组成，本身默认无需送样，子材料各自独立送样。净含量 = 每 1 <?= $escape($material['unit']) ?> 父项实际需要的子材料数量（单位换算后、不含损耗，单位取子材料自身单位）；损耗率单独填，按百分比录入（填 3 表示 3%）。实际用量 = 净含量 ×(1+损耗率)，测算时按实际用量计。仅支持单层，不能嵌套。组成关系不改变子材料的送样要求。</p>
                 <p class="entry-status composition-status" data-composition-status role="status" aria-live="polite" hidden></p>
                 <?php /* 子材料清单常驻页面：异步添加时直接插行、清空选择器，弹窗保持打开连续录入。 */ ?>
                 <div class="table-wrap" data-composition-table<?= $materialCompositions === [] ? ' hidden' : '' ?>>
                     <table class="report-table">
                         <thead>
-                        <tr><th scope="col">子材料</th><th scope="col">数量系数</th><th scope="col" class="actions">操作</th></tr>
+                        <tr><th scope="col">子材料</th><th scope="col">净含量 / 损耗率%</th><th scope="col">实际用量</th><th scope="col" class="actions">操作</th></tr>
                         </thead>
                         <tbody data-composition-body>
                         <?php foreach ($materialCompositions as $composition): ?>
+                            <?php
+                            $compositionLossPercent = rtrim(rtrim(number_format((float) $composition['loss_rate'] * 100, 2, '.', ''), '0'), '.');
+                            $compositionEffective = rtrim(rtrim(number_format((float) $composition['effective_quantity'], 4, '.', ''), '0'), '.');
+                            ?>
                             <tr data-composition-row
                                 data-composition-id="<?= (int) $composition['composition_id'] ?>"
                                 data-child-id="<?= (int) $composition['child_material_id'] ?>">
@@ -499,10 +505,12 @@ foreach ($materials as $material) {
                                         <input type="hidden" name="composition_id" value="<?= (int) $composition['composition_id'] ?>">
                                         <input type="hidden" name="parent_material_id" value="<?= (int) $material['material_id'] ?>">
                                         <input type="hidden" name="child_material_id" value="<?= (int) $composition['child_material_id'] ?>">
-                                        <input type="number" name="quantity" min="0.01" step="0.01" value="<?= $escape((string) $composition['quantity']) ?>" required aria-label="数量系数" inputmode="decimal">
-                                        <button class="button button-secondary" type="submit">保存系数</button>
+                                        <label>净含量<input type="number" name="quantity" min="0.01" step="0.01" value="<?= $escape((string) $composition['quantity']) ?>" required aria-label="净含量" inputmode="decimal"></label>
+                                        <label>损耗率%<input type="number" name="loss_rate" min="0" max="999.99" step="0.01" value="<?= $escape($compositionLossPercent === '' ? '0' : $compositionLossPercent) ?>" aria-label="损耗率百分比" inputmode="decimal"></label>
+                                        <button class="button button-secondary" type="submit">保存</button>
                                     </form>
                                 </td>
+                                <td class="is-numeric" data-composition-effective><?= $escape($compositionEffective === '' ? '0' : $compositionEffective) ?></td>
                                 <td>
                                     <form method="post" action="" data-confirm="确定移除该组成子材料？子材料本身的样品记录不受影响。" data-composition-delete>
                                         <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
@@ -533,7 +541,8 @@ foreach ($materials as $material) {
                                 <?php endforeach; ?>
                             </select>
                         </label>
-                        <label>数量系数<input type="number" name="quantity" min="0.01" step="0.01" value="1.00" required inputmode="decimal"></label>
+                        <label>净含量<input type="number" name="quantity" min="0.01" step="0.01" value="1.00" required inputmode="decimal"></label>
+                        <label>损耗率%<input type="number" name="loss_rate" min="0" max="999.99" step="0.01" value="0" inputmode="decimal"></label>
                         <button class="button button-primary" type="submit">添加组成</button>
                     </form>
                     <p class="muted" data-composition-note<?= ($materialCompositions === [] && $childCandidates !== []) ? '' : ' hidden' ?>>添加首条组成后，本材料默认转为“无需送样”，可在上方送样要求中改回。保存后弹窗保持打开，选下一条即可继续添加。</p>
@@ -570,10 +579,11 @@ foreach ($materials as $material) {
                                         <?php endforeach; ?>
                                     </select>
                                 </label>
-                                <label>数量系数<input type="number" name="quantity" min="0.01" step="0.01" value="1.00" required inputmode="decimal"></label>
+                                <label>净含量<input type="number" name="quantity" min="0.01" step="0.01" value="1.00" required inputmode="decimal"></label>
+                                <label>损耗率%<input type="number" name="loss_rate" min="0" max="999.99" step="0.01" value="0" inputmode="decimal"></label>
                                 <button class="button button-secondary" type="submit">加入已有父项</button>
                             </form>
-                            <p class="muted">数量系数 = 每 1 父项单位所需本子件数量（单位取本材料自身单位），父子单位不同时按实际用量填。</p>
+                            <p class="muted">净含量 = 每 1 父项单位实际需要的本子件数量（单位取本材料自身单位，不含损耗），父子单位不同时按换算后的实际用量填；损耗率按百分比另填。</p>
                         <?php endif; ?>
                         <details class="assembly-create"<?= $assemblyParents === [] ? ' open' : '' ?>>
                             <summary>＋ 新建父项并纳入</summary>
@@ -594,8 +604,9 @@ foreach ($materials as $material) {
                                 <label>材料编码 <span class="entry-field-hint">建议 · 可自定义或留空</span>
                                     <input name="material_code" maxlength="50" value="<?= $escape($assemblyCode) ?>" data-assembly-code autocapitalize="off" spellcheck="false">
                                 </label>
-                                <label>数量系数<input type="number" name="quantity" min="0.01" step="0.01" value="1.00" required inputmode="decimal" data-assembly-quantity></label>
-                                <p class="muted field-wide" data-assembly-quantity-hint>数量系数 = 每 1 个父项单位需要多少本子件；父子单位不同时请按实际用量填写（如 每 1 套 = 3.90 m²）。</p>
+                                <label>净含量<input type="number" name="quantity" min="0.01" step="0.01" value="1.00" required inputmode="decimal" data-assembly-quantity></label>
+                                <label>损耗率%<input type="number" name="loss_rate" min="0" max="999.99" step="0.01" value="0" inputmode="decimal"></label>
+                                <p class="muted field-wide" data-assembly-quantity-hint>净含量 = 每 1 个父项单位需要多少本子件（单位换算后、不含损耗）；父子单位不同时请按实际用量填写（如 每 1 套 = 3.90 m²）。损耗率按百分比另填，实际用量 = 净含量 ×(1+损耗率)。</p>
                                 <p class="muted field-wide">建议把父项名称改成整合品名（如「12厚超白钢化玻璃双开门」），避免父子同名；编码默认「CP-」+ 本子件编码，可自行修改。保存后本材料自动成为第一条子件，父项默认转为「无需送样」。</p>
                                 <div class="field-wide dialog-actions">
                                     <button class="button button-primary" type="submit">新建父项并纳入</button>

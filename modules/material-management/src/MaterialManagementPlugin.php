@@ -446,11 +446,15 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
         $canManageSettings = Support::hasPermission($this->context->db, 'manage_document_settings')
             || Support::hasPermission($this->context->db, 'manage_platform');
         $readiness = $this->projectMaterials->compositionReadiness($projectId);
-        // 组成明细（子材料 × 数量系数）仅展示，不参与齐套判定。
+        // 组成明细（子材料 × 净含量，可带损耗率）仅展示，不参与齐套判定。
         foreach ($readiness as &$readinessRow) {
             $detailParts = [];
             foreach ($this->projectMaterials->compositionChildren($projectId, (int) $readinessRow['material_id']) as $child) {
-                $detailParts[] = $child['material_name'] . ' ×' . rtrim(rtrim((string) $child['quantity'], '0'), '.')
+                $lossRate = (float) ($child['loss_rate'] ?? 0);
+                $lossText = $lossRate > 0
+                    ? '（损耗 ' . rtrim(rtrim(number_format($lossRate * 100, 2, '.', ''), '0'), '.') . '%）'
+                    : '';
+                $detailParts[] = $child['material_name'] . ' ×' . rtrim(rtrim((string) $child['quantity'], '0'), '.') . $lossText
                     . ($child['covered'] ? '（已覆盖）' : '（未覆盖）');
             }
             $readinessRow['composition_detail'] = implode('；', $detailParts);
@@ -2360,7 +2364,9 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
      * and remarks. One summary row per material code follows the detail rows
      * on the same sheet, reusing the same columns with 汇总 in the location
      * column and a light highlight background; its quantity is an Excel SUM
-     * formula over that code's detail rows and its remarks say 不含损耗.
+     * formula over that code's detail rows; its remarks follow the same rule
+     * as the demand summary (2026-12-23) — 不含损耗 when every BOM edge of that
+     * material carries 0 损耗率, 含损耗 x% (or x%–y%) otherwise.
      * File name follows 筛选词_材料测算明细_项目名_日期_当天序号.xlsx; the
      * 筛选词_ prefix is present only when a search keyword is submitted.
      */
@@ -2408,6 +2414,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
                     'name' => (string) $record['material_name'],
                     'spec' => self::exportText($record['specifications'] ?? null),
                     'unit' => (string) $record['unit'],
+                    'material_id' => (int) ($record['material_id'] ?? 0),
                     'scaled' => 0,
                     'detailRows' => [],
                 ];
@@ -2416,6 +2423,12 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             $summaryByCode[$code]['detailRows'][] = $headerRowNumber + $index + 1;
         }
         ksort($summaryByCode, SORT_STRING);
+
+        // 汇总行备注按该材料自身 BOM 组成里维护的损耗率判定（2026-12-23）：
+        // 全是 0 → 不含损耗，否则 含损耗 x%（多个值给区间）。与子材料数量汇总同一口径、同一个 lossLabel()。
+        $lossRanges = $this->materialDemand->compositionLossRanges(
+            array_map(static fn (array $summary): int => (int) $summary['material_id'], $summaryByCode)
+        );
 
         $detailCount = count($rows);
         $summarySheetRows = [];
@@ -2440,6 +2453,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
                     $previous = $detailRow;
                 }
                 $ranges[] = $start === $previous ? 'F' . $start : 'F' . $start . ':F' . $previous;
+                $lossRange = $lossRanges[(int) $summary['material_id']] ?? [];
                 $rows[] = [
                     $summaryIndex,
                     '汇总',
@@ -2448,7 +2462,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
                     $summary['spec'],
                     new XlsxFormula('SUM(' . implode(',', $ranges) . ')', $summary['scaled'] / 10000),
                     $summary['unit'],
-                    '不含损耗',
+                    MaterialDemandService::lossLabel($lossRange),
                 ];
             }
         }
@@ -2471,7 +2485,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'title' => '📐 ' . $project['project_name'] . '材料测算明细',
             'meta' => [
                 '导出时间: ' . Support::nowLocal('Y-m-d H:i:s'),
-                '记录总数: ' . $detailCount,
+                '记录总数: ' . $detailCount . '（汇总行备注随组成里维护的损耗率）',
                 '导出范围: ' . ($search === '' ? '全部测算记录（最近 500 条内）' : '搜索「' . $search . '」匹配的测算记录'),
             ],
             'fixedWidths' => [
@@ -2482,7 +2496,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
                 4 => 32.0,
                 5 => 12.0,
                 6 => 8.0,
-                7 => 24.0,
+                7 => 34.0,
             ],
             'highlightRows' => $summarySheetRows,
         ]);
@@ -2502,7 +2516,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
 
     /**
      * 子材料数量汇总导出：同一材料编号的明细行连续排列，紧跟一条 SUM 汇总行
-     * （#F4F1E8 高亮、备注「不含损耗」），不按材料大类分块。
+     * （#F4F1E8 高亮、备注按组成里维护的损耗率标注是否含损耗），不按材料大类分块。
      */
     private function exportDemands(array $input): PluginResponse
     {
@@ -2567,7 +2581,8 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
                     'SUM(K' . $firstSheetRow . ':K' . $lastSheetRow . ')',
                     (float) $group['total']
                 ),
-                '不含损耗',
+                // 备注按该编号的组成系数判定是否含损耗（2026-12-23）。
+                $group['loss_label'],
             ];
         }
 
@@ -2587,7 +2602,7 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
             'meta' => [
                 '导出时间: ' . Support::nowLocal('Y-m-d H:i:s'),
                 '明细行数: ' . $summary['detail_count'] . '（材料编号 ' . $summary['group_count'] . ' 个）',
-                '口径: 测算数量 × BOM 用量系数，不含损耗；未建 BOM 的测算行 ' . $summary['skipped_rows'] . ' 条未计入',
+                '口径: 测算数量 × BOM 用量系数（仅同单位系数 > 1 才算损耗，跨单位为换算，备注逐编号标注）；未建 BOM 的测算行 ' . $summary['skipped_rows'] . ' 条未计入',
             ],
             'fixedWidths' => [
                 0 => 6.0,
@@ -2599,9 +2614,9 @@ final class MaterialManagementPlugin implements PluginInterface, SidebarNavigati
                 6 => 30.0,
                 7 => 10.0,
                 8 => 12.0,
-                9 => 10.0,
+                9 => 14.0,
                 10 => 12.0,
-                11 => 24.0,
+                11 => 34.0,
             ],
             'highlightRows' => $summarySheetRows,
             'outlineLevels' => $outlineRows,

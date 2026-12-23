@@ -248,10 +248,12 @@ $db->exec(
         composition_id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL,
         parent_material_id INTEGER NOT NULL, child_material_id INTEGER NOT NULL,
         quantity NUMERIC NOT NULL DEFAULT 1.00,
+        loss_rate NUMERIC NOT NULL DEFAULT 0,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
         UNIQUE (project_id, parent_material_id, child_material_id),
         CHECK (parent_material_id <> child_material_id),
-        CHECK (quantity > 0)
+        CHECK (quantity > 0),
+        CHECK (loss_rate >= 0)
     )'
 );
 $db->exec('CREATE TABLE Brands (brand_id INTEGER PRIMARY KEY AUTOINCREMENT, brand_name TEXT UNIQUE, external_link TEXT)');
@@ -2453,6 +2455,33 @@ materialTestCheck(
     ($demandSummary['groups'][0]['total'] ?? '') === '47.3640',
     'Demand totals must multiply quantity by the BOM coefficient with 4-decimal precision (30.8640 + 6 + 10.5).'
 );
+// 2026-12-23: quantity 是净含量（含单位换算、不含损耗），损耗单独一列 loss_rate；
+// 种子里的组成边没填损耗，所以备注必须如实写「不含损耗」。
+materialTestCheck(
+    ($demandSummary['groups'][0]['has_loss'] ?? null) === false
+        && ($demandSummary['groups'][0]['loss_label'] ?? '') === '不含损耗',
+    'Demand summary must mark 不含损耗 when every composition edge carries 0 损耗率.'
+);
+// 给两条组成边都加 5% 损耗：子材料数量按 (1+5%) 放大，同一编号的损耗率一致 → 「含损耗 5%」。
+$db->exec("UPDATE Material_Compositions SET loss_rate = 0.0500 WHERE parent_material_id IN (" . (int) $materialId . ', ' . (int) $lightingMaterialId . ') AND child_material_id = ' . (int) $secondMaterialId);
+$demandWithLoss = $demandService->summary(1);
+materialTestCheck(
+    ($demandWithLoss['groups'][0]['has_loss'] ?? null) === true
+        && ($demandWithLoss['groups'][0]['loss_label'] ?? '') === '含损耗 5%',
+    'Demand summary must read 损耗率 directly: 5% on an edge becomes 含损耗 5%.'
+);
+$lossTileRow = null;
+foreach ($demandWithLoss['groups'][0]['rows'] as $lossRow) {
+    if ($lossRow['coefficient'] === '2.6250') {
+        $lossTileRow = $lossRow;
+    }
+}
+materialTestCheck(
+    $lossTileRow !== null && $lossTileRow['demand'] === '32.4072',
+    'Actual coefficient must be 净含量 ×(1+损耗率): 2.50 × 1.05 = 2.6250, 12.3456 × 2.625 = 32.4072.'
+);
+$db->exec("UPDATE Material_Compositions SET loss_rate = 0.0000 WHERE parent_material_id IN (" . (int) $materialId . ', ' . (int) $lightingMaterialId . ') AND child_material_id = ' . (int) $secondMaterialId);
+$demandSummary = $demandService->summary(1);
 $demandByRoom = $demandService->summary(1, ['room_id' => $roomId]);
 materialTestCheck(
     $demandByRoom['detail_count'] === 1
@@ -2480,7 +2509,7 @@ materialTestCheck(
     str_contains($demandHtml, 'data-demand-table')
         && str_contains($demandHtml, 'data-cascade-form')
         && str_contains($demandHtml, '不含损耗'),
-    'The demand summary page must render filters and state the no-wastage scope.'
+    'The demand summary page must render filters and label the summary row from the composition 损耗率.'
 );
 $demandRoomPage = $plugin->dispatch('demand-summary', ['room_id' => (string) $roomId]);
 $demandRoomHtml = renderMaterialTestView($demandRoomPage);
@@ -2507,7 +2536,7 @@ materialTestCheck(
 $demandSheetXml = materialTestXlsxSheet($demandExport);
 $demandSummaryChunk = '';
 foreach (explode('<row ', $demandSheetXml) as $rowChunk) {
-    if (str_contains($rowChunk, '>不含损耗<') && str_contains($rowChunk, '<f>SUM(')) {
+    if (str_contains($rowChunk, '>不含损耗') && str_contains($rowChunk, '<f>SUM(')) {
         $demandSummaryChunk = $rowChunk;
         break;
     }
@@ -3496,8 +3525,10 @@ materialTestCheck(
     trim((string) $estimateAutoloadProbe) === 'ok',
     'XlsxFormula must autoload standalone for the web export path.'
 );
-$estimateExport = $plugin->dispatch('estimate.export', []);
-materialTestCheck(
+// 测算明细导出的汇总行备注也照损耗率写：给地砖→墙砖这条边记 5% 损耗，
+// 另有筒灯→墙砖（个 → m2）没填损耗，于是 FL-001 记「含损耗 5%」、DG-001 记「不含损耗」。
+$db->exec("UPDATE Material_Compositions SET loss_rate = 0.0500 WHERE parent_material_id = " . (int) $materialId . " AND child_material_id = " . (int) $secondMaterialId);
+$estimateExport = $plugin->dispatch('estimate.export', []);materialTestCheck(
     $estimateExport->type === 'download'
         && ($estimateExport->data['content_type'] ?? '') === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         && preg_match('/^材料测算明细_Project One_\d{8}_\d+\.xlsx$/u', (string) ($estimateExport->data['filename'] ?? '')) === 1,
@@ -3530,25 +3561,34 @@ materialTestCheck(
 // header): DG-001 appears on two estimate records (3.5 + 2), FL-001 on one
 // (12.3456). Records list newest first, so the DG-001 detail rows are F7:F8
 // and FL-001 sits on F9. The total quantity must be an Excel SUM formula over
-// that code's detail rows, and the remarks column must say 不含损耗.
+// that code's detail rows, and the remarks column must state the 损耗率 that the
+// parent's BOM edges actually carry: 地砖 records 5% so FL-001 says 含损耗 5%;
+// 筒灯 records none so DG-001 says 不含损耗.
 materialTestCheck(
     !str_contains($estimateExportSheet, '同编号材料汇总')
         && !str_contains($estimateExportSheet, '总数量')
         && !str_contains($estimateExportSheet, '记录条数')
-        && substr_count($estimateExportSheet, '>不含损耗<') === $estimateCodeCount
+        && substr_count($estimateExportSheet, '>不含损耗<') === 1
+        && substr_count($estimateExportSheet, '>含损耗 5%<') === 1
+        && substr_count($estimateExportSheet, '>含换算') === 0
         && substr_count($estimateExportSheet, '>汇总<') === $estimateCodeCount,
-    'Estimate export must append one untitled summary row per code with 不含损耗 remarks.'
+    'Estimate export must append one untitled summary row per code, reading the BOM 损耗率.'
 );
 $estimateSummaryDgRow = '';
 $estimateSummaryFlRow = '';
 foreach (explode('<row ', $estimateExportSheet) as $estimateExportRowChunk) {
-    if (str_contains($estimateExportRowChunk, '>DG-001<') && str_contains($estimateExportRowChunk, '>不含损耗<')) {
+    if (str_contains($estimateExportRowChunk, '>DG-001<') && str_contains($estimateExportRowChunk, '不含损耗')) {
         $estimateSummaryDgRow = $estimateExportRowChunk;
     }
-    if (str_contains($estimateExportRowChunk, '>FL-001<') && str_contains($estimateExportRowChunk, '>不含损耗<')) {
+    if (str_contains($estimateExportRowChunk, '>FL-001<') && str_contains($estimateExportRowChunk, '含损耗')) {
         $estimateSummaryFlRow = $estimateExportRowChunk;
     }
 }
+materialTestCheck(
+    str_contains($estimateSummaryDgRow, '不含损耗')
+        && str_contains($estimateSummaryFlRow, '含损耗 5%'),
+    'Estimate summary remarks must follow each parent material\'s own 损耗率.'
+);
 materialTestCheck(
     str_contains($estimateSummaryDgRow, '<f>SUM(F7:F8)</f>')
         && str_contains($estimateSummaryDgRow, '<v>5.5</v>')
@@ -3604,6 +3644,8 @@ materialTestCheck(
         && str_contains($estimateSearchSheet, '<v>5.5</v>'),
     'Estimate export must follow the page search keyword and report the filtered scope.'
 );
+// 复原损耗，后续断言回到 0 损耗的基线。
+$db->exec("UPDATE Material_Compositions SET loss_rate = 0.0000 WHERE parent_material_id = " . (int) $materialId . " AND child_material_id = " . (int) $secondMaterialId);
 $estimateCaseExport = $plugin->dispatch('estimate.export', ['search' => '  灯具  ']);
 materialTestCheck(
     materialTestXlsxSheet($estimateCaseExport) === $estimateSearchSheet,
@@ -3613,7 +3655,7 @@ $estimateNoMatchExport = $plugin->dispatch('estimate.export', ['search' => '不�
 materialTestCheck(
     substr_count(materialTestXlsxSheet($estimateNoMatchExport), '<row r=') === 6
         && str_contains(materialTestXlsxSheet($estimateNoMatchExport), '记录总数: 0')
-        && !str_contains(materialTestXlsxSheet($estimateNoMatchExport), '不含损耗'),
+        && !str_contains(materialTestXlsxSheet($estimateNoMatchExport), '含损耗'),
     'Estimate export with no matching records must produce an empty, well-formed workbook.'
 );
 materialTestExpectStatus(

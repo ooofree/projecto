@@ -1681,14 +1681,16 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: no
 .cost-editor-main .table-wrap, .cost-list-panel > .table-wrap { width: auto; }
 .cost-editor-table { font-size: .82rem; table-layout: fixed; width: 100%; }
 /* fixed 布局下按列给固定比例，长名称与缺价原因在格内折行，表格永远不会顶出面板。 */
-.cost-comp-table th:nth-child(1) { width: 29%; }
-.cost-comp-table th:nth-child(2) { width: 10%; }
-.cost-comp-table th:nth-child(3) { width: 14%; }
-.cost-comp-table th:nth-child(4) { width: 33%; }
-.cost-comp-table th:nth-child(5) { width: 14%; }
-/* 这 5 列更挤，横向内边距压到 9px，并把“单位”锁成一行——否则 m² 会断成 m/² 三行。 */
+.cost-comp-table th:nth-child(1) { width: 30%; }
+.cost-comp-table th:nth-child(2) { width: 15%; }
+.cost-comp-table th:nth-child(3) { width: 12%; }
+.cost-comp-table th:nth-child(4) { width: 14%; }
+.cost-comp-table th:nth-child(5) { width: 25%; }
+/* 这 6 列更挤，横向内边距压到 9px，并把数值列锁成一行——否则 m² 会断成 m/² 三行。 */
 .cost-comp-table th, .cost-comp-table td { padding: 8px 9px; }
-.cost-comp-table th:nth-child(2), .cost-comp-table td:nth-child(2) { white-space: nowrap; }
+.cost-comp-table th:nth-child(2), .cost-comp-table td:nth-child(2),
+.cost-comp-table th:nth-child(3), .cost-comp-table td:nth-child(3),
+.cost-comp-table th:nth-child(4), .cost-comp-table td:nth-child(4) { white-space: nowrap; }
 .cost-res-table th:nth-child(1) { width: 14%; }
 .cost-res-table th:nth-child(2) { width: 26%; }
 .cost-res-table th:nth-child(3) { width: 14%; }
@@ -1708,6 +1710,11 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: no
 /* 行内改数量：输入框单独占一格；改动统一由底部“保存全部改动”一次写库，行内不再挂按钮。 */
 .cost-qty-cell { padding: 6px 9px; }
 .cost-qty-input { display: block; width: 66px; min-height: 28px; margin: 0 0 0 auto; padding: 3px 6px; color: var(--text); background: var(--surface-1); border: 1px solid var(--border); border-radius: 7px; font: inherit; font-size: .8rem; font-variant-numeric: tabular-nums; text-align: right; }
+/* 数值格里的“输入框 + 单位/%”成组，右对齐，单位不上新行。 */
+.cost-param { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; max-width: 100%; }
+.cost-param .cost-qty-input { margin: 0; }
+.cost-param-unit { color: var(--text-tertiary); font-size: .72rem; white-space: nowrap; }
+.cost-loss-input { width: 56px; }
 .cost-qty-input:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent-soft); outline-offset: 0; }
 /* 改动过的格子用强调色边框，扫一眼就知道哪几行还没存。 */
 .cost-qty-input[data-dirty="1"] { border-color: var(--accent); background: var(--accent-soft); }

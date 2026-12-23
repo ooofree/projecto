@@ -13,7 +13,8 @@
     const status = document.getElementById('cost-preview-status');
     const csrfField = document.querySelector('input[name="csrf_token"]');
     const inputs = Array.from(document.querySelectorAll('[data-cost-input]'));
-    if (!csrfField || inputs.length === 0) return;
+    const lossInputs = Array.from(document.querySelectorAll('[data-cost-loss]'));
+    if (!csrfField || (inputs.length === 0 && lossInputs.length === 0)) return;
 
     const bulkForm = document.getElementById('cost-qty-bulk');
     const bulkCount = bulkForm ? bulkForm.querySelector('[data-cost-bulk-count]') : null;
@@ -23,6 +24,7 @@
     const costingId = live.dataset.costingId || '';
     const csrfToken = csrfField.value;
     const saved = new Map(inputs.map(input => [input, (input.dataset.costSaved || input.defaultValue || '').trim()]));
+    const lossSaved = new Map(lossInputs.map(input => [input, (input.dataset.costLossSaved || input.defaultValue || '0').trim()]));
 
     let timer = null;
     let seq = 0;
@@ -45,10 +47,37 @@
         return !sameQuantity(input.value, saved.get(input) || '');
     }
 
+    function isLossDirty(input) {
+        const current = (input.value || '').trim() === '' ? '0' : input.value.trim();
+        return !sameQuantity(current, lossSaved.get(input) || '0');
+    }
+
+    // 左栏「实际用量」跟着输入实时更新，不用等右栏试算回来。
+    function refreshEffective(key) {
+        const net = document.querySelector('[data-cost-input][data-cost-key="' + key + '"]');
+        const loss = document.querySelector('[data-cost-loss][data-cost-loss-key="' + key + '"]');
+        const cell = document.querySelector('[data-cost-effective="' + key + '"]');
+        if (!cell) return;
+        const netValue = parseFloat(net ? net.value : '');
+        const lossValue = parseFloat(loss && loss.value.trim() !== '' ? loss.value : '0');
+        if (Number.isNaN(netValue) || Number.isNaN(lossValue)) return;
+        const effective = netValue * (1 + lossValue / 100);
+        cell.textContent = String(Math.round(effective * 1000000) / 1000000);
+    }
+
     function refreshDirtyUi() {
         let count = 0;
         inputs.forEach(input => {
             const dirty = isDirty(input);
+            if (dirty) count += 1;
+            if (dirty) {
+                input.dataset.dirty = '1';
+            } else {
+                delete input.dataset.dirty;
+            }
+        });
+        lossInputs.forEach(input => {
+            const dirty = isLossDirty(input);
             if (dirty) count += 1;
             if (dirty) {
                 input.dataset.dirty = '1';
@@ -69,6 +98,9 @@
         body.set('costing_id', costingId);
         inputs.forEach(input => {
             if (input.dataset.costKey) body.set('qty[' + input.dataset.costKey + ']', input.value.trim());
+        });
+        lossInputs.forEach(input => {
+            if (input.dataset.costLossKey) body.set('loss[' + input.dataset.costLossKey + ']', input.value.trim());
         });
 
         live.dataset.loading = '1';
@@ -106,6 +138,21 @@
 
     inputs.forEach(input => {
         input.addEventListener('input', () => {
+            if (input.dataset.costKey) refreshEffective(input.dataset.costKey);
+            const dirty = refreshDirtyUi();
+            if (dirty > 0) setStatus('draft', '已在试算（未保存）：改完点底部“保存全部改动”一次写库');
+            clearTimeout(timer);
+            timer = setTimeout(refresh, 320);
+        });
+        input.addEventListener('blur', () => {
+            clearTimeout(timer);
+            timer = setTimeout(refresh, 0);
+        });
+    });
+
+    lossInputs.forEach(input => {
+        input.addEventListener('input', () => {
+            if (input.dataset.costLossKey) refreshEffective(input.dataset.costLossKey);
             const dirty = refreshDirtyUi();
             if (dirty > 0) setStatus('draft', '已在试算（未保存）：改完点底部“保存全部改动”一次写库');
             clearTimeout(timer);
@@ -122,6 +169,12 @@
         bulkReset.addEventListener('click', () => {
             inputs.forEach(input => {
                 input.value = saved.get(input) || '';
+            });
+            lossInputs.forEach(input => {
+                input.value = lossSaved.get(input) || '0';
+            });
+            inputs.forEach(input => {
+                if (input.dataset.costKey) refreshEffective(input.dataset.costKey);
             });
             refreshDirtyUi();
             clearTimeout(timer);
@@ -157,7 +210,7 @@
         event.returnValue = '';
     });
 
-    // 打开“编辑子材料”对话框时，把行内（可能还没保存的）数字带进去，避免两处显示不一致。
+    // 打开“编辑子材料”对话框时，把行内（可能还没保存的）净含量与损耗率带进去，避免两处显示不一致。
     document.addEventListener('click', event => {
         const trigger = event.target.closest('[data-dialog-open^="comp-edit-"]');
         if (!trigger) return;
@@ -166,7 +219,13 @@
         const row = document.querySelector('[data-cost-input][data-dialog-target="' + trigger.dataset.dialogOpen + '"]');
         const field = dialog.querySelector('input[name="quantity"]');
         if (row && field && row.value.trim() !== '') field.value = row.value.trim();
+        const lossRow = document.querySelector('[data-cost-loss][data-cost-loss-key="' + (row ? row.dataset.costKey : '') + '"]');
+        const lossField = dialog.querySelector('input[name="loss_rate"]');
+        if (lossRow && lossField) lossField.value = (lossRow.value.trim() === '' ? '0' : lossRow.value.trim());
     });
 
+    inputs.forEach(input => {
+        if (input.dataset.costKey) refreshEffective(input.dataset.costKey);
+    });
     refreshDirtyUi();
 })();

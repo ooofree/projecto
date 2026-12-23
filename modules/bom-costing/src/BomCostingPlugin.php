@@ -204,7 +204,8 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
         [$costing, $preview] = $this->costingWithPreview($projectId, $costingId, Support::nowLocal('Y-m-d'));
 
         $draft = is_array($input['qty'] ?? null) ? $input['qty'] : [];
-        $invalid = $this->applyDraftQuantities($costing['detail_rows'], $draft);
+        $lossDraft = is_array($input['loss'] ?? null) ? $input['loss'] : [];
+        $invalid = $this->applyDraftQuantities($costing['detail_rows'], $draft, $lossDraft);
         $preview = CostBreakdown::fromRows($costing['detail_rows']);
 
         $primary = $preview['currencies'][0] ?? null;
@@ -224,19 +225,37 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
     }
 
     /**
-     * 把草稿数量写进明细行：键 c<composition_id> / r<resource_line_id>。
+     * 把草稿数字写进明细行：键 c<composition_id> / r<resource_line_id>。
+     * 组分行再按 净含量 ×(1+损耗率) 还原成实际用量，损耗率同样取页面上的草稿值。
      * 非法值不采用（保留已保存值），返回第一条可读提示供页面显示。
      *
      * @param list<array<string, mixed>> $rows
      * @param array<string, mixed>       $draft
+     * @param array<string, mixed>       $lossDraft
      */
-    private function applyDraftQuantities(array &$rows, array $draft): ?string
+    private function applyDraftQuantities(array &$rows, array $draft, array $lossDraft = []): ?string
     {
         $error = null;
         foreach ($rows as $index => $row) {
             $key = str_starts_with((string) ($row['kind'] ?? ''), 'resource:')
                 ? 'r' . (int) ($row['resource_line_id'] ?? 0)
                 : 'c' . (int) ($row['composition_id'] ?? 0);
+            $isComposition = !str_starts_with((string) ($row['kind'] ?? ''), 'resource:');
+            // 损耗率草稿先落到行上，数量换算才有依据。
+            if ($isComposition && array_key_exists($key, $lossDraft)) {
+                $lossRaw = $lossDraft[$key];
+                if (is_string($lossRaw) || is_int($lossRaw) || is_float($lossRaw)) {
+                    $lossText = trim((string) $lossRaw);
+                    if ($lossText === '') {
+                        $lossText = '0';
+                    }
+                    if (is_numeric($lossText) && (float) $lossText >= 0 && (float) $lossText <= 999.99) {
+                        $rows[$index]['loss_rate'] = (string) ((float) $lossText / 100);
+                    } else {
+                        $error ??= '损耗率需为 0~999.99 的百分比数字。';
+                    }
+                }
+            }
             if ($key === 'c0' || $key === 'r0' || !array_key_exists($key, $draft)) {
                 continue;
             }
@@ -258,6 +277,10 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
             if ($quantity <= 0) {
                 $error ??= '数量需大于 0。';
                 continue;
+            }
+            // 组分行填的是净含量，试算要按 净含量 ×(1+损耗率) 还原成实际用量。
+            if ($isComposition) {
+                $quantity *= 1 + (float) ($row['loss_rate'] ?? 0);
             }
             $rows[$index]['quantity'] = number_format($quantity, 6, '.', '');
         }
@@ -299,6 +322,12 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
         $rows = [];
         foreach ($costing['compositions'] as $comp) {
             $result = $resultsByComposition[(int) $comp['composition_id']] ?? null;
+            // 行内可改的是净含量；实际用量 = 净含量 ×(1+损耗率)，只有它参与金额。
+            $netQuantity = $this->coefficientQuantity((string) $comp['quantity']);
+            $lossRate = (string) ($comp['loss_rate'] ?? '0');
+            $effectiveQuantity = $this->coefficientQuantity(
+                number_format((float) $netQuantity * (1 + (float) $lossRate), 6, '.', '')
+            );
             if ($result !== null) {
                 $rows[] = [
                     'kind' => 'composition',
@@ -308,6 +337,9 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
                     'object_code' => $result['comp_material_code'] ?? $comp['material_code'],
                     'unit' => $result['comp_unit'] ?? $comp['unit'],
                     'quantity' => (string) $result['quantity'],
+                    'net_quantity' => $netQuantity,
+                    'loss_rate' => $lossRate,
+                    'effective_quantity' => $effectiveQuantity,
                     'unit_price' => (string) $result['unit_price'],
                     'currency_code' => (string) $result['currency_code'],
                     'pricing_unit' => (string) $result['pricing_unit'],
@@ -326,7 +358,10 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
                 'object_name' => $comp['material_name'],
                 'object_code' => $comp['material_code'],
                 'unit' => $comp['unit'],
-                'quantity' => $this->coefficientQuantity((string) $comp['quantity']),
+                'quantity' => $effectiveQuantity,
+                'net_quantity' => $netQuantity,
+                'loss_rate' => $lossRate,
+                'effective_quantity' => $effectiveQuantity,
                 'unit_price' => null,
                 'currency_code' => null,
                 'pricing_unit' => null,
@@ -558,12 +593,17 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
         $costing = $this->costings->requireCosting($projectId, $costingId);
 
         try {
-            $compositionId = (new MaterialCatalogService($this->context->db))->saveComposition($projectId, [
+            $payload = [
                 'composition_id' => $input['composition_id'] ?? null,
                 'parent_material_id' => (int) $costing['parent_material_id'],
                 'child_material_id' => $input['child_material_id'] ?? null,
                 'quantity' => $input['quantity'] ?? null,
-            ]);
+            ];
+            // 只有表单真的带了这个字段才写损耗率，避免没带字段的调用把已有损耗清零。
+            if (array_key_exists('loss_rate', $input)) {
+                $payload['loss_rate'] = $input['loss_rate'];
+            }
+            $compositionId = (new MaterialCatalogService($this->context->db))->saveComposition($projectId, $payload);
         } catch (HttpException $exception) {
             if ($exception->statusCode >= 500) {
                 throw $exception;
@@ -651,10 +691,11 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
         $this->requireSharedBaselineMigration();
         $costingId = $this->requiredId($input['costing_id'] ?? null);
         $compositionQuantities = is_array($input['comp_qty'] ?? null) ? $input['comp_qty'] : [];
+        $compositionLossRates = is_array($input['comp_loss'] ?? null) ? $input['comp_loss'] : [];
         $resourceQuantities = is_array($input['res_qty'] ?? null) ? $input['res_qty'] : [];
 
         try {
-            $changed = $this->costings->saveQuantities($projectId, $costingId, $compositionQuantities, $resourceQuantities);
+            $changed = $this->costings->saveQuantities($projectId, $costingId, $compositionQuantities, $resourceQuantities, $compositionLossRates);
         } catch (HttpException $exception) {
             if ($exception->statusCode >= 500) {
                 throw $exception;
@@ -666,23 +707,27 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
         $next = (string) ($input['next'] ?? '');
         $parts = [];
         $total = 0;
-        if ($changed['compositions'] === 0 && $changed['resources'] === 0 && $next !== 'confirm') {
+        if ($changed['compositions'] === 0 && $changed['resources'] === 0 && ($changed['loss_rates'] ?? 0) === 0 && $next !== 'confirm') {
             Support::flash('没有数量改动，未写库。');
             return PluginResponse::redirect('?page=costing-detail&costing_id=' . $costingId);
         }
 
         if ($changed['compositions'] > 0) {
-            $parts[] = '子材料 ' . $changed['compositions'] . ' 行';
+            $parts[] = '子材料净含量 ' . $changed['compositions'] . ' 行';
+        }
+        if (($changed['loss_rates'] ?? 0) > 0) {
+            $parts[] = '损耗率 ' . $changed['loss_rates'] . ' 行';
         }
         if ($changed['resources'] > 0) {
             $parts[] = '资源 ' . $changed['resources'] . ' 行';
         }
-        $total = $changed['compositions'] + $changed['resources'];
+        $total = $changed['compositions'] + $changed['resources'] + (int) ($changed['loss_rates'] ?? 0);
         if ($total > 0) {
             Support::audit(
                 $this->context->db,
                 'bom.costing.quantities.save',
                 'Costing ' . $costingId . ' quantities saved: compositions=' . $changed['compositions']
+                    . ' loss_rates=' . (int) ($changed['loss_rates'] ?? 0)
                     . ' resources=' . $changed['resources'] . '.'
             );
             $this->recalcAfterStructureChange($projectId, $costingId);

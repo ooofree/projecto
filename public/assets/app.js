@@ -578,6 +578,16 @@
             row.querySelector('[data-composition-name]').textContent = (code !== '' ? code + ' · ' : '') + String(composition.material_name ?? '');
             row.querySelector('[data-composition-unit]').textContent = String(composition.unit ?? '');
             row.querySelector('input[name="quantity"]').value = String(composition.quantity ?? '1.00');
+            const lossInput = row.querySelector('input[name="loss_rate"]');
+            if (lossInput) {
+                const lossPercent = Number(composition.loss_rate ?? 0) * 100;
+                lossInput.value = Number.isFinite(lossPercent) ? String(Math.round(lossPercent * 100) / 100) : '0';
+            }
+            const effectiveCell = row.querySelector('[data-composition-effective]');
+            if (effectiveCell) {
+                const effective = Number(composition.effective_quantity);
+                effectiveCell.textContent = Number.isFinite(effective) ? String(Math.round(effective * 10000) / 10000) : '';
+            }
             for (const input of row.querySelectorAll('input[name="composition_id"]')) input.value = String(composition.composition_id);
             for (const input of row.querySelectorAll('input[name="parent_material_id"]')) input.value = String(section.dataset.parentId ?? '');
             for (const input of row.querySelectorAll('input[name="child_material_id"]')) input.value = String(composition.child_material_id);

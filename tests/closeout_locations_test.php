@@ -45,7 +45,8 @@ $db->exec('CREATE TABLE Materials (
 $db->exec('CREATE TABLE Material_Categories (category_id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, category_name TEXT)');
 $db->exec('CREATE TABLE Material_Compositions (
     composition_id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL,
-    parent_material_id INTEGER NOT NULL, child_material_id INTEGER NOT NULL, quantity NUMERIC NOT NULL DEFAULT 1
+    parent_material_id INTEGER NOT NULL, child_material_id INTEGER NOT NULL, quantity NUMERIC NOT NULL DEFAULT 1,
+    loss_rate NUMERIC NOT NULL DEFAULT 0
 )');
 $db->exec('CREATE TABLE document_number_sequences (
     project_id INTEGER NOT NULL, document_type TEXT NOT NULL, last_number INTEGER NOT NULL DEFAULT 0,

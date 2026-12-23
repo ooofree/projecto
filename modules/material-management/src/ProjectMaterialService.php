@@ -393,7 +393,7 @@ final class ProjectMaterialService
     public function compositionChildren(int $projectId, int $parentMaterialId): array
     {
         $stmt = $this->db->prepare(
-            "SELECT cc.composition_id, cc.child_material_id, cc.quantity,
+            "SELECT cc.composition_id, cc.child_material_id, cc.quantity, cc.loss_rate,
                     m.material_code, m.material_name, m.unit,
                     CASE WHEN latest.owner_approval_status IS NOT NULL
                           AND latest.owner_approval_status <> 'rejected'

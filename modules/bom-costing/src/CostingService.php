@@ -289,28 +289,31 @@ final class CostingService
     }
 
     /**
-     * 一键保存左栏所有未保存的数量改动：材料组成用量系数与资源行数量，一个事务、一次 version+1。
+     * 一键保存左栏所有未保存的数量改动：材料组成净含量/损耗率与资源行数量，一个事务、一次 version+1。
      *
-     * 只改数量，不增删行（增删仍走各自的接口）；未变化的行直接跳过，全都没变时不写库也不动版本号。
+     * 只改数字，不增删行（增删仍走各自的接口）；未变化的行直接跳过，全都没变时不写库也不动版本号。
      *
-     * @param array<array-key, mixed> $compositionQuantities composition_id => 用量系数
+     * @param array<array-key, mixed> $compositionQuantities composition_id => 净含量
      * @param array<array-key, mixed> $resourceQuantities    resource_line_id => 数量
-     * @return array{compositions: int, resources: int} 实际写库的行数
+     * @param array<array-key, mixed> $compositionLossRates  composition_id => 损耗率（按百分比，填 3 = 3%）
+     * @return array{compositions: int, resources: int, loss_rates: int} 实际写库的行数
      */
-    public function saveQuantities(int $projectId, int $costingId, array $compositionQuantities, array $resourceQuantities): array
+    public function saveQuantities(int $projectId, int $costingId, array $compositionQuantities, array $resourceQuantities, array $compositionLossRates = []): array
     {
         $costing = $this->requireCostingRow($projectId, $costingId);
         $parentId = (int) $costing['parent_material_id'];
 
         // 先取现状：既用来校验“这一行确实属于本组价”，也用来跳过值没变的行。
         $currentCompositions = [];
+        $currentLossRates = [];
         $stmt = $this->db->prepare(
-            'SELECT composition_id, quantity FROM Material_Compositions
+            'SELECT composition_id, quantity, loss_rate FROM Material_Compositions
              WHERE project_id = :project_id AND parent_material_id = :parent_material_id'
         );
         $stmt->execute(['project_id' => $projectId, 'parent_material_id' => $parentId]);
         foreach ($stmt->fetchAll() as $row) {
             $currentCompositions[(int) $row['composition_id']] = (string) $row['quantity'];
+            $currentLossRates[(int) $row['composition_id']] = (string) ($row['loss_rate'] ?? '0');
         }
 
         $currentResources = [];
@@ -348,6 +351,29 @@ final class CostingService
             }
         }
 
+        // 损耗率按百分比收（填 3 = 3%），存成小数（0.0300）；组成表是 decimal(7,4)，两位百分比正好。
+        $lossChanges = [];
+        foreach ($compositionLossRates as $id => $value) {
+            $id = (int) $id;
+            if ($id <= 0 || !array_key_exists($id, $currentLossRates)) {
+                throw new HttpException('有损耗率不属于当前组价的父材料，请刷新页面后再试。', 422);
+            }
+            if (!is_string($value) && !is_int($value) && !is_float($value)) {
+                throw new HttpException('损耗率格式无效。', 422);
+            }
+            $raw = trim((string) $value);
+            if ($raw === '') {
+                $raw = '0';
+            }
+            if (preg_match('/^(?:0|[1-9]\d{0,2})(?:\.\d{1,2})?$/', $raw) !== 1) {
+                throw new HttpException('损耗率只能填 0~999.99 的数字，最多两位小数（按百分比填，填 3 表示 3%）。', 422);
+            }
+            $fraction = number_format((float) $raw / 100, 4, '.', '');
+            if (abs((float) $fraction - (float) $currentLossRates[$id]) > 0.0000001) {
+                $lossChanges[$id] = $fraction;
+            }
+        }
+
         $resourceChanges = [];
         foreach ($resourceQuantities as $id => $value) {
             $id = (int) $id;
@@ -360,8 +386,8 @@ final class CostingService
             }
         }
 
-        if ($compositionChanges === [] && $resourceChanges === []) {
-            return ['compositions' => 0, 'resources' => 0];
+        if ($compositionChanges === [] && $resourceChanges === [] && $lossChanges === []) {
+            return ['compositions' => 0, 'resources' => 0, 'loss_rates' => 0];
         }
 
         $this->db->beginTransaction();
@@ -374,6 +400,23 @@ final class CostingService
                 );
                 $update->execute([
                     'quantity' => $raw,
+                    'project_id' => $projectId,
+                    'parent_material_id' => $parentId,
+                    'composition_id' => $compositionId,
+                ]);
+                if ($update->rowCount() !== 1) {
+                    throw new HttpException('子材料组成在保存时已被改动，请刷新后重试。', 409);
+                }
+            }
+
+            foreach ($lossChanges as $compositionId => $fraction) {
+                $update = $this->db->prepare(
+                    'UPDATE Material_Compositions SET loss_rate = :loss_rate
+                     WHERE project_id = :project_id AND parent_material_id = :parent_material_id
+                       AND composition_id = :composition_id'
+                );
+                $update->execute([
+                    'loss_rate' => $fraction,
                     'project_id' => $projectId,
                     'parent_material_id' => $parentId,
                     'composition_id' => $compositionId,
@@ -409,7 +452,7 @@ final class CostingService
             throw $exception;
         }
 
-        return ['compositions' => count($compositionChanges), 'resources' => count($resourceChanges)];
+        return ['compositions' => count($compositionChanges), 'resources' => count($resourceChanges), 'loss_rates' => count($lossChanges)];
     }
 
     /** 确认组价（业务确认）。calc_status 不随确认改变；confirmed＋incomplete 禁入完整分析由展示层控制。 */
@@ -457,7 +500,7 @@ final class CostingService
     public function compositionsForParent(int $projectId, int $parentMaterialId): array
     {
         $stmt = $this->db->prepare(
-            'SELECT comp.composition_id, comp.child_material_id, comp.quantity,
+            'SELECT comp.composition_id, comp.child_material_id, comp.quantity, comp.loss_rate,
                     m.material_code, m.material_name, m.unit
              FROM Material_Compositions comp
              JOIN Materials m ON m.material_id = comp.child_material_id AND m.project_id = comp.project_id

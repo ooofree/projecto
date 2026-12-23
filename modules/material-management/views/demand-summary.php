@@ -23,7 +23,7 @@ $hasFilters = $activeFilters !== [];
     <div>
         <p class="eyebrow">项目测算 · BOM 拆解</p>
         <h1>子材料数量汇总</h1>
-        <p class="muted">项目：<?= $escape($currentProject['project_name']) ?>。测算只记父材料（有 BOM 组成的顶层项）的数量，本页按组成系数把它拆成子材料需求量：每个材料编号先逐条列出贡献明细（位置空间 / 父材料 / 测算数量 / 用量系数），再紧跟一条同编号汇总行；不按材料大类小计，大类只用于筛选。数量 = 测算数量 × 用量系数，不含损耗。</p>
+        <p class="muted">项目：<?= $escape($currentProject['project_name']) ?>。测算只记父材料（有 BOM 组成的顶层项）的数量，本页按组成关系把它拆成子材料需求量：每个材料编号先逐条列出贡献明细（位置空间 / 父材料 / 测算数量 / 实际用量系数），再紧跟一条同编号汇总行；不按材料大类小计，大类只用于筛选。组成里的净含量是单位换算后、不含损耗的用量，损耗率单独一列维护，实际用量系数 = 净含量 ×(1+损耗率)；汇总行备注直接照损耗率写，全是 0 记「不含损耗」，否则记「含损耗 x%」或「含损耗 x%–y%」。</p>
     </div>
 </section>
 
@@ -91,7 +91,7 @@ $hasFilters = $activeFilters !== [];
     <div class="panel-heading">
         <div>
             <h2>子材料需求量</h2>
-            <p class="muted">同一编号的明细连续排列，随后一条汇总行（SUM，备注「不含损耗」）。导出 Excel 与页面口径一致。</p>
+            <p class="muted">同一编号的明细连续排列，随后一条汇总行（SUM）；备注直接按组成里维护的损耗率标注：全是 0 记「不含损耗」，同一损耗率记「含损耗 x%」，多个损耗率记「含损耗 x%–y%」。导出 Excel 与页面口径一致。</p>
         </div>
         <form method="post" action="" class="inline-form">
             <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
@@ -162,7 +162,7 @@ $hasFilters = $activeFilters !== [];
                         <td class="demand-num">—</td>
                         <td class="demand-num">—</td>
                         <td class="demand-num demand-total"><?= $escape($formatNumber($group['total'])) ?> <?= $escape($group['unit']) ?></td>
-                        <td>不含损耗</td>
+                        <td><?= $escape($group['loss_label']) ?></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

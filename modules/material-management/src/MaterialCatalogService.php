@@ -523,16 +523,18 @@ final class MaterialCatalogService
     }
 
     /**
-     * Composition rows of one parent material (BOM-style, single level). The
-     * quantity coefficient mirrors the legacy BOM_Components.quantity: how many
-     * child units one parent unit consumes; the unit comes from Materials.unit.
+     * Composition rows of one parent material (BOM-style, single level).
+     *
+     * 2026-12-23 起 quantity 是「净含量」（每 1 父项单位所需子材料的净数量，单位换算
+     * 已含在内），loss_rate 是单独一列的损耗率；实际消耗 = quantity × (1 + loss_rate)，
+     * 这里一并算出 effective_quantity 供页面显示，避免每个视图各自换算。
      *
      * @return list<array<string, mixed>>
      */
     public function compositionsForParent(int $projectId, int $parentMaterialId): array
     {
         $stmt = $this->db->prepare(
-            'SELECT cc.composition_id, cc.parent_material_id, cc.child_material_id, cc.quantity,
+            'SELECT cc.composition_id, cc.parent_material_id, cc.child_material_id, cc.quantity, cc.loss_rate,
                     m.material_code, m.material_name, m.unit, m.sample_required
              FROM Material_Compositions cc
              JOIN Materials m ON m.material_id = cc.child_material_id AND m.project_id = cc.project_id
@@ -540,7 +542,26 @@ final class MaterialCatalogService
              ORDER BY m.material_name, m.material_id'
         );
         $stmt->execute(['project_id' => $projectId, 'parent_id' => $parentMaterialId]);
-        return $stmt->fetchAll();
+        $rows = $stmt->fetchAll();
+        foreach ($rows as &$row) {
+            $row['effective_quantity'] = self::effectiveQuantity(
+                (string) $row['quantity'],
+                (string) ($row['loss_rate'] ?? '0')
+            );
+        }
+        unset($row);
+        return $rows;
+    }
+
+    /** 净含量 × (1 + 损耗率)，8 位小数，供显示与外层算量共用同一口径。 */
+    public static function effectiveQuantity(string $quantity, string $lossRate): string
+    {
+        $quantity = (float) $quantity;
+        $lossRate = (float) $lossRate;
+        if ($lossRate <= 0) {
+            return number_format($quantity, 8, '.', '');
+        }
+        return number_format($quantity * (1 + $lossRate), 8, '.', '');
     }
 
     /**
@@ -598,10 +619,11 @@ final class MaterialCatalogService
         $id = $this->optionalId($data['composition_id'] ?? null);
         $parentId = $this->requiredId($data['parent_material_id'] ?? null, '父材料');
         $childId = $this->requiredId($data['child_material_id'] ?? null, '子材料');
-        $quantity = $this->requiredDecimal($data['quantity'] ?? null, 8, 2, '数量系数');
+        $quantity = $this->requiredDecimal($data['quantity'] ?? null, 8, 2, '净含量');
         if ((float) $quantity <= 0) {
-            throw new HttpException('数量系数必须大于 0。', 422);
+            throw new HttpException('净含量必须大于 0。', 422);
         }
+        $lossRate = $this->lossRateFraction($data);
         if ($parentId === $childId) {
             throw new HttpException('材料不能作为自己的组成子材料。', 422);
         }
@@ -648,20 +670,26 @@ final class MaterialCatalogService
             }
 
             if ($id === null) {
-                $id = $this->insertCompositionRow($projectId, $parentId, $childId, (string) $quantity);
+                $id = $this->insertCompositionRow($projectId, $parentId, $childId, (string) $quantity, $lossRate ?? '0.0000');
             } else {
+                // loss_rate 没随表单提交时保持原值：组价页只改净含量，不能把已有损耗抹成 0。
+                $lossSql = $lossRate === null ? '' : ', loss_rate = :loss_rate';
                 $stmt = $this->db->prepare(
                     'UPDATE Material_Compositions
-                     SET child_material_id = :child_id, quantity = :quantity
+                     SET child_material_id = :child_id, quantity = :quantity' . $lossSql . '
                      WHERE composition_id = :id AND project_id = :project_id'
                 );
+                $params = [
+                    'child_id' => $childId,
+                    'quantity' => $quantity,
+                    'id' => $id,
+                    'project_id' => $projectId,
+                ];
+                if ($lossRate !== null) {
+                    $params['loss_rate'] = $lossRate;
+                }
                 try {
-                    $stmt->execute([
-                        'child_id' => $childId,
-                        'quantity' => $quantity,
-                        'id' => $id,
-                        'project_id' => $projectId,
-                    ]);
+                    $stmt->execute($params);
                 } catch (\PDOException $exception) {
                     $this->throwIfDuplicateComposition($exception);
                     throw $exception;
@@ -683,7 +711,7 @@ final class MaterialCatalogService
      * Insert one parent→child edge inside the caller's transaction, including
      * the duplicate pre-check and the first-edge sample flip.
      */
-    private function insertCompositionRow(int $projectId, int $parentId, int $childId, string $quantity): int
+    private function insertCompositionRow(int $projectId, int $parentId, int $childId, string $quantity, string $lossRate = '0.0000'): int
     {
         $duplicate = $this->db->prepare(
             'SELECT composition_id FROM Material_Compositions
@@ -698,8 +726,8 @@ final class MaterialCatalogService
             throw new HttpException('该子材料已在组成清单中，请直接修改其数量系数。', 409);
         }
         $stmt = $this->db->prepare(
-            'INSERT INTO Material_Compositions (project_id, parent_material_id, child_material_id, quantity)
-             VALUES (:project_id, :parent_id, :child_id, :quantity)'
+            'INSERT INTO Material_Compositions (project_id, parent_material_id, child_material_id, quantity, loss_rate)
+             VALUES (:project_id, :parent_id, :child_id, :quantity, :loss_rate)'
         );
         try {
             $stmt->execute([
@@ -707,6 +735,7 @@ final class MaterialCatalogService
                 'parent_id' => $parentId,
                 'child_id' => $childId,
                 'quantity' => $quantity,
+                'loss_rate' => $lossRate,
             ]);
         } catch (\PDOException $exception) {
             $this->throwIfDuplicateComposition($exception);
@@ -744,10 +773,11 @@ final class MaterialCatalogService
         if ($categoryId !== null) {
             $this->requireProjectCategory($projectId, $categoryId, '材料分类');
         }
-        $quantity = $this->requiredDecimal($data['quantity'] ?? null, 8, 2, '数量系数');
+        $quantity = $this->requiredDecimal($data['quantity'] ?? null, 8, 2, '净含量');
         if ((float) $quantity <= 0) {
-            throw new HttpException('数量系数必须大于 0。', 422);
+            throw new HttpException('净含量必须大于 0。', 422);
         }
+        $lossRate = $this->lossRateFraction($data);
         $this->requireProjectMaterial($projectId, $childId, '子材料');
         // 不静默制造第二个同名父项：目录里两个「玻璃门」会让选择器无法区分。
         $sameName = $this->db->prepare(
@@ -782,7 +812,7 @@ final class MaterialCatalogService
             ]);
             // 新父项没有组成边，这里的单层检查落在「子件不能已有子项」上。
             $this->requireSingleLevelComposition($projectId, $parentId, $childId);
-            $compositionId = $this->insertCompositionRow($projectId, $parentId, $childId, (string) $quantity);
+            $compositionId = $this->insertCompositionRow($projectId, $parentId, $childId, (string) $quantity, $lossRate ?? '0.0000');
             if ($ownsTransaction) {
                 $this->db->commit();
             }
@@ -1567,6 +1597,26 @@ final class MaterialCatalogService
             return null;
         }
         return $this->requiredDecimal($value, $integerDigits, $scale, $label);
+    }
+
+    /**
+     * 损耗率按「百分比」录入（填 3 表示 3%），存成小数（0.0300）；提交了空值视为 0。
+     * 只提交了净含量的调用方（如组价页）返回 null，表示不动已有损耗。
+     * 损耗只会让用量变多，所以只接受 0~999.99，负数直接拦下。
+     */
+    private function lossRateFraction(array $data): ?string
+    {
+        if (!array_key_exists('loss_rate', $data)) {
+            return null;
+        }
+        $raw = trim((string) ($data['loss_rate'] ?? ''));
+        if ($raw === '') {
+            return '0.0000';
+        }
+        if (!preg_match('/^(?:0|[1-9]\d{0,2})(?:\.\d{1,2})?$/', $raw)) {
+            throw new HttpException('损耗率只能填 0~999.99 的数字，最多两位小数（按百分比填，填 3 表示 3%）。', 422);
+        }
+        return number_format((float) $raw / 100, 4, '.', '');
     }
 
     private function requiredDecimal(mixed $value, int $integerDigits, int $scale, string $label): string

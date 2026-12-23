@@ -62,7 +62,7 @@ $previewHtml = (string) ob_get_clean();
             <div class="panel-heading">
                 <div>
                     <h2>材料组成</h2>
-                    <span class="muted">用量系数＝每 1 <?= $escape((string) $costing['unit']) ?> 父项直接消耗的子材料量；改数量右栏立刻试算，点底部“保存全部改动”一次写库并重算（增删直接改材料管理同一套父—子关系）</span>
+                    <span class="muted">每 1 <?= $escape((string) $costing['unit']) ?> 父项的用量：净含量 × (1+损耗率) = 实际用量，金额按实际用量算。改数字右栏立刻试算，点底部“保存全部改动”一次写库并重算；增删子材料改的是材料管理里同一套父—子关系。</span>
                 </div>
                 <div class="cost-editor-head-actions">
                     <span class="muted"><?= count($compositionRows) ?> 行</span>
@@ -79,14 +79,23 @@ $previewHtml = (string) ob_get_clean();
                         <thead>
                             <tr>
                                 <th>子材料</th>
-                                <th>单位</th>
-                                <th class="cost-num">用量系数</th>
+                                <th class="cost-num">净含量</th>
+                                <th class="cost-num">损耗率</th>
+                                <th class="cost-num">实际用量</th>
                                 <th>单价 / 取价</th>
                                 <?php if ($canEdit): ?><th class="cost-actions">操作</th><?php endif; ?>
                             </tr>
                         </thead>
                         <tbody>
                         <?php foreach ($compositionRows as $row): ?>
+                            <?php
+                            $compositionKey = 'c' . (int) $row['composition_id'];
+                            $rowLossPercent = rtrim(rtrim(number_format((float) ($row['loss_rate'] ?? 0) * 100, 2, '.', ''), '0'), '.');
+                            $rowLossPercent = $rowLossPercent === '' ? '0' : $rowLossPercent;
+                            $rowNet = cost_format_qty((string) ($row['net_quantity'] ?? $row['quantity']));
+                            $rowEffective = cost_format_qty((string) ($row['effective_quantity'] ?? $row['quantity']));
+                            $rowUnit = (string) ($row['unit'] ?? '—');
+                            ?>
                             <tr>
                                 <td>
                                     <span class="cost-row-name"><?= $escape((string) ($row['object_name'] ?? '—')) ?></span>
@@ -94,23 +103,45 @@ $previewHtml = (string) ob_get_clean();
                                         <span class="muted record-meta"><?= $escape((string) $row['object_code']) ?></span>
                                     <?php endif; ?>
                                 </td>
-                                <td><?= $escape((string) ($row['unit'] ?? '—')) ?></td>
                                 <?php if ($canEdit): ?>
                                     <?php /* 行内改数字＝即时试算（右栏立刻重算）；改动统一由下方“保存全部改动”一次写库。 */ ?>
-                                    <td class="cost-qty-cell">
-                                        <input class="cost-qty-input" type="number"
-                                               name="comp_qty[<?= (int) $row['composition_id'] ?>]"
-                                               form="cost-qty-bulk"
-                                               min="0.01" max="99999999" step="0.01"
-                                               value="<?= $escape(cost_format_qty($row['quantity'])) ?>" required
-                                               aria-label="用量系数"
-                                               data-cost-input
-                                               data-cost-key="c<?= (int) $row['composition_id'] ?>"
-                                               data-cost-saved="<?= $escape(cost_format_qty($row['quantity'])) ?>"
-                                               data-dialog-target="comp-edit-<?= (int) $row['composition_id'] ?>">
+                                    <td class="cost-num">
+                                        <span class="cost-param">
+                                            <input class="cost-qty-input" type="number"
+                                                   name="comp_qty[<?= (int) $row['composition_id'] ?>]"
+                                                   form="cost-qty-bulk"
+                                                   min="0.01" max="99999999" step="0.01"
+                                                   value="<?= $escape($rowNet) ?>" required
+                                                   aria-label="净含量"
+                                                   data-cost-input
+                                                   data-cost-key="<?= $escape($compositionKey) ?>"
+                                                   data-cost-saved="<?= $escape($rowNet) ?>"
+                                                   data-dialog-target="comp-edit-<?= (int) $row['composition_id'] ?>">
+                                            <span class="cost-param-unit"><?= $escape($rowUnit) ?></span>
+                                        </span>
+                                    </td>
+                                    <td class="cost-num">
+                                        <span class="cost-param">
+                                            <input class="cost-qty-input cost-loss-input" type="number"
+                                                   name="comp_loss[<?= (int) $row['composition_id'] ?>]"
+                                                   form="cost-qty-bulk"
+                                                   min="0" max="999.99" step="0.01"
+                                                   value="<?= $escape($rowLossPercent) ?>"
+                                                   aria-label="损耗率百分比"
+                                                   data-cost-loss
+                                                   data-cost-loss-key="<?= $escape($compositionKey) ?>"
+                                                   data-cost-loss-saved="<?= $escape($rowLossPercent) ?>">
+                                            <span class="cost-param-unit">%</span>
+                                        </span>
+                                    </td>
+                                    <td class="cost-num">
+                                        <span data-cost-effective="<?= $escape($compositionKey) ?>"><?= $escape($rowEffective) ?></span>
+                                        <span class="muted cost-unit"><?= $escape($rowUnit) ?></span>
                                     </td>
                                 <?php else: ?>
-                                    <td class="cost-num"><?= $escape(cost_format_qty($row['quantity'])) ?></td>
+                                    <td class="cost-num"><?= $escape($rowNet) ?> <span class="muted cost-unit"><?= $escape($rowUnit) ?></span></td>
+                                    <td class="cost-num"><?= $escape($rowLossPercent) ?>%</td>
+                                    <td class="cost-num"><?= $escape($rowEffective) ?> <span class="muted cost-unit"><?= $escape($rowUnit) ?></span></td>
                                 <?php endif; ?>
                                 <td class="cost-price-cell">
                                     <span class="cost-price-amount">
@@ -356,10 +387,14 @@ $previewHtml = (string) ob_get_clean();
                             <ul class="combo-options" data-combo-options role="listbox" hidden></ul>
                         </div>
                     </label>
-                    <label>用量系数
+                    <label>净含量
                         <input type="number" name="quantity" min="0.01" step="0.01" value="1.00" required>
                     </label>
+                    <label>损耗率%
+                        <input type="number" name="loss_rate" min="0" max="999.99" step="0.01" value="0" inputmode="decimal">
+                    </label>
                 </div>
+                <p class="muted">净含量＝每 1 <?= $escape((string) $costing['unit']) ?> 父项需要的子材料量（单位换算后、不含损耗）。损耗率按百分比填（填 3 表示 3%），实际用量 = 净含量 ×(1+损耗率)。</p>
                 <div class="dialog-actions">
                     <button class="button button-secondary" type="button" data-dialog-close>取消</button>
                     <button class="button button-primary" type="submit">保存子材料</button>
@@ -369,6 +404,10 @@ $previewHtml = (string) ob_get_clean();
     </dialog>
 
     <?php foreach ($compositionRows as $index => $row): ?>
+        <?php
+        $rowLossPercent = rtrim(rtrim(number_format((float) ($row['loss_rate'] ?? 0) * 100, 2, '.', ''), '0'), '.');
+        $rowLossPercent = $rowLossPercent === '' ? '0' : $rowLossPercent;
+        ?>
         <dialog class="edit-dialog" id="comp-edit-<?= (int) $row['composition_id'] ?>">
             <form method="post">
                 <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
@@ -382,14 +421,17 @@ $previewHtml = (string) ob_get_clean();
                 </div>
                 <p class="muted">子材料：<?= $escape((string) ($row['object_name'] ?? '—')) ?><?php if (($row['object_code'] ?? '') !== ''): ?>（<?= $escape((string) $row['object_code']) ?>）<?php endif; ?></p>
                 <div class="form-grid">
-                    <label>用量系数
-                        <input type="number" name="quantity" min="0.01" step="0.01" value="<?= $escape(cost_format_qty($row['quantity'])) ?>" required>
+                    <label>净含量
+                        <input type="number" name="quantity" min="0.01" step="0.01" value="<?= $escape(cost_format_qty((string) ($row['net_quantity'] ?? $row['quantity']))) ?>" required>
+                    </label>
+                    <label>损耗率%
+                        <input type="number" name="loss_rate" min="0" max="999.99" step="0.01" value="<?= $escape($rowLossPercent) ?>" inputmode="decimal">
                     </label>
                 </div>
-                <p class="muted">用量系数＝每 1 <?= $escape((string) $costing['unit']) ?> 父项消耗的该子材料量（单位 <?= $escape((string) ($row['unit'] ?? '—')) ?>）。</p>
+                <p class="muted">净含量＝每 1 <?= $escape((string) $costing['unit']) ?> 父项消耗的该子材料量，不含损耗（单位 <?= $escape((string) ($row['unit'] ?? '—')) ?>）。实际用量 = 净含量 ×(1+损耗率)，按百分比填（填 3 = 3%）。</p>
                 <div class="dialog-actions">
                     <button class="button button-secondary" type="button" data-dialog-close>取消</button>
-                    <button class="button button-primary" type="submit">保存系数</button>
+                    <button class="button button-primary" type="submit">保存</button>
                 </div>
             </form>
             <?php /* 删除单独一个表单：HTML 不允许表单嵌套。 */ ?>

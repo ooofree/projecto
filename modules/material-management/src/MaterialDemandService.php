@@ -15,6 +15,11 @@ use PDO;
  *   不做材料大类小计（大类只用于筛选）。
  *
  * 数量用 4 位小数的定点整数累加，避免浮点漂移；系数自身也是 2~4 位小数。
+ *
+ * 损耗口径（2026-12-23 用户确认）：损耗做进组成系数，不另设损耗字段。
+ * 因此「子材料数量 = 测算数量 × 系数」在系数 > 1 时本身已含损耗，
+ * 汇总行备注不能再一律写「不含损耗」，而是按该编号实际的系数判定：
+ * 全部系数 = 1 → 不含损耗；任一系数 > 1 → 含损耗（并给出系数范围）。
  */
 final class MaterialDemandService
 {
@@ -38,7 +43,7 @@ final class MaterialDemandService
                        cm.material_name AS child_name, cm.specifications AS child_spec,
                        cm.unit AS child_unit, cm.category_id AS child_category_id,
                        cat.category_name AS child_category_name,
-                       cc.quantity AS coefficient,
+                       cc.quantity AS coefficient, cc.loss_rate AS loss_rate,
                        (SELECT COUNT(*) FROM project_foundation_archive_records a
                          WHERE a.project_id = b.project_id AND a.entity_type = 'building'
                            AND a.entity_id = b.building_id) AS building_archived,
@@ -108,7 +113,12 @@ final class MaterialDemandService
         $detailCount = 0;
         foreach ($rows as $row) {
             $quantity = self::scaled((string) $row['estimated_quantity']);
-            $coefficient = self::scaled((string) $row['coefficient']);
+            // quantity 是净含量、loss_rate 是单独一列的损耗率，有效系数 = 净含量 × (1 + 损耗率)。
+            $netCoefficient = self::scaled((string) $row['coefficient']);
+            $lossRate = self::scaled((string) ($row['loss_rate'] ?? '0'));
+            $coefficient = $lossRate > 0
+                ? intdiv($netCoefficient * (10000 + $lossRate) + 5000, 10000)
+                : $netCoefficient;
             // 4 位小数定点：先整数相乘再四舍五入回 4 位，12.3456 × 2.50 = 30.8640。
             $demand = intdiv($quantity * $coefficient + 5000, 10000);
 
@@ -123,10 +133,26 @@ final class MaterialDemandService
                     'unit' => (string) $row['child_unit'],
                     'category_name' => trim((string) ($row['child_category_name'] ?? '')),
                     'total_scaled' => 0,
+                    'coefficient_min_scaled' => null,
+                    'coefficient_max_scaled' => null,
+                    'loss_min_scaled' => null,
+                    'loss_max_scaled' => null,
                     'rows' => [],
                 ];
             }
             $groups[$key]['total_scaled'] += $demand;
+            $groups[$key]['coefficient_min_scaled'] = $groups[$key]['coefficient_min_scaled'] === null
+                ? $coefficient
+                : min((int) $groups[$key]['coefficient_min_scaled'], $coefficient);
+            $groups[$key]['coefficient_max_scaled'] = $groups[$key]['coefficient_max_scaled'] === null
+                ? $coefficient
+                : max((int) $groups[$key]['coefficient_max_scaled'], $coefficient);
+            $groups[$key]['loss_min_scaled'] = $groups[$key]['loss_min_scaled'] === null
+                ? $lossRate
+                : min((int) $groups[$key]['loss_min_scaled'], $lossRate);
+            $groups[$key]['loss_max_scaled'] = $groups[$key]['loss_max_scaled'] === null
+                ? $lossRate
+                : max((int) $groups[$key]['loss_max_scaled'], $lossRate);
             $groups[$key]['rows'][] = [
                 'estimate_detail_id' => (int) $row['estimate_detail_id'],
                 'space' => self::spaceLabel($row),
@@ -144,6 +170,11 @@ final class MaterialDemandService
 
         foreach ($groups as &$group) {
             $group['total'] = self::format((int) $group['total_scaled']);
+            $group['has_loss'] = $group['loss_max_scaled'] !== null && (int) $group['loss_max_scaled'] > 0;
+            $group['loss_label'] = self::lossLabel([
+                'min' => $group['loss_min_scaled'],
+                'max' => $group['loss_max_scaled'],
+            ]);
         }
         unset($group);
 
@@ -266,6 +297,76 @@ final class MaterialDemandService
             $label .= '（已归档）';
         }
         return $label;
+    }
+
+    /**
+     * 每个父材料自身 BOM 组成边的损耗率区间（4 位定点整数，300 = 3%），
+     * 供测算明细导出标注是否含损耗。
+     *
+     * @param int[] $materialIds
+     * @return array<int,array{min:int,max:int}>
+     */
+    public function compositionLossRanges(array $materialIds): array
+    {
+        $ids = [];
+        foreach ($materialIds as $materialId) {
+            $materialId = (int) $materialId;
+            if ($materialId > 0) {
+                $ids[$materialId] = $materialId;
+            }
+        }
+        if ($ids === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->prepare(
+            'SELECT parent_material_id, loss_rate
+             FROM Material_Compositions
+             WHERE parent_material_id IN (' . $placeholders . ')
+               AND child_material_id <> parent_material_id'
+        );
+        $stmt->execute(array_values($ids));
+        $ranges = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $parentId = (int) $row['parent_material_id'];
+            $lossRate = self::scaled((string) ($row['loss_rate'] ?? '0'));
+            if (!isset($ranges[$parentId])) {
+                $ranges[$parentId] = ['min' => $lossRate, 'max' => $lossRate];
+                continue;
+            }
+            $ranges[$parentId]['min'] = min($ranges[$parentId]['min'], $lossRate);
+            $ranges[$parentId]['max'] = max($ranges[$parentId]['max'], $lossRate);
+        }
+        return $ranges;
+    }
+
+    /**
+     * 汇总行备注：损耗率是独立一列，直接按它说真话，不再从系数里推断。
+     *
+     * - 全部 0 → 不含损耗
+     * - 只有一个值 → 含损耗 3%
+     * - 多个值 → 含损耗 2%–5%
+     *
+     * @param array<string,mixed> $stats summary() 的分组或 compositionLossRanges() 的一项
+     */
+    public static function lossLabel(array $stats): string
+    {
+        $min = $stats['min'] ?? null;
+        $max = $stats['max'] ?? null;
+        if ($max === null || (int) $max === 0) {
+            return '不含损耗';
+        }
+        if ($min === null || (int) $min === (int) $max) {
+            return '含损耗 ' . self::percentText((int) $max) . '%';
+        }
+        return '含损耗 ' . self::percentText((int) $min) . '%–' . self::percentText((int) $max) . '%';
+    }
+
+    /** 损耗率定点整数转百分比文案（300 → 3；250 → 2.5）。 */
+    private static function percentText(int $lossScaled): string
+    {
+        $text = number_format($lossScaled / 100, 2, '.', '');
+        return rtrim(rtrim($text, '0'), '.');
     }
 
     /** 4 位小数定点整数（12.3456 → 123456）。 */

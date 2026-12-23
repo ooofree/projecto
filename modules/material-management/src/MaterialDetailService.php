@@ -65,7 +65,7 @@ final class MaterialDetailService
     private function children(int $projectId, int $materialId): array
     {
         $statement = $this->db->prepare(
-            'SELECT mc.quantity, mc.child_material_id AS material_id,
+            'SELECT mc.quantity, mc.loss_rate, mc.child_material_id AS material_id,
                     m.material_code, m.material_name, m.unit
                FROM Material_Compositions mc
                JOIN Materials m
@@ -82,7 +82,7 @@ final class MaterialDetailService
     private function parents(int $projectId, int $materialId): array
     {
         $statement = $this->db->prepare(
-            'SELECT mc.quantity, mc.parent_material_id AS material_id,
+            'SELECT mc.quantity, mc.loss_rate, mc.parent_material_id AS material_id,
                     m.material_code, m.material_name, m.unit
                FROM Material_Compositions mc
                JOIN Materials m

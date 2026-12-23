@@ -33,7 +33,7 @@ $db->exec('CREATE TABLE Building_Floors (floor_id INTEGER PRIMARY KEY, building_
 $db->exec('CREATE TABLE Rooms (room_id INTEGER PRIMARY KEY, floor_id INTEGER, room_number TEXT)');
 $db->exec('CREATE TABLE Material_Categories (category_id INTEGER PRIMARY KEY AUTOINCREMENT, category_name TEXT NOT NULL, parent_category_id INTEGER, sort_order INTEGER NOT NULL DEFAULT 0)');
 $db->exec('CREATE TABLE Materials (material_id INTEGER PRIMARY KEY, project_id INTEGER, material_code TEXT, material_name TEXT NOT NULL, unit TEXT NOT NULL, category_id INTEGER, default_quotation_id INTEGER, UNIQUE(project_id, material_code))');
-$db->exec('CREATE TABLE Material_Compositions (composition_id INTEGER PRIMARY KEY, project_id INTEGER, parent_material_id INTEGER, child_material_id INTEGER, quantity NUMERIC NOT NULL)');
+$db->exec('CREATE TABLE Material_Compositions (composition_id INTEGER PRIMARY KEY, project_id INTEGER, parent_material_id INTEGER, child_material_id INTEGER, quantity NUMERIC NOT NULL, loss_rate NUMERIC NOT NULL DEFAULT 0)');
 $db->exec('CREATE TABLE Disciplines (discipline_code TEXT PRIMARY KEY, discipline_name TEXT NOT NULL, display_order INTEGER NOT NULL DEFAULT 500, is_active INTEGER NOT NULL DEFAULT 1)');
 $db->exec('CREATE TABLE Tender_Boq_Items (
     boq_item_id INTEGER PRIMARY KEY AUTOINCREMENT,

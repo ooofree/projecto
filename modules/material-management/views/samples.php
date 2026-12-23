@@ -166,7 +166,7 @@ $readinessTones = ['none' => 'red', 'partial' => 'amber', 'complete' => 'green']
     <div class="panel-heading">
         <div>
             <h2>定制项组件齐套汇总</h2>
-            <p class="muted">定制整合产品（如玻璃门）本身无需送样，此处只读汇总其组成子材料的送样情况；子材料已送样且未被拒即计为已覆盖，被拒需重送。数量系数仅供核对，不参与齐套判定。</p>
+            <p class="muted">定制整合产品（如玻璃门）本身无需送样，此处只读汇总其组成子材料的送样情况；子材料已送样且未被拒即计为已覆盖，被拒需重送。净含量与损耗率仅供核对，不参与齐套判定。</p>
         </div>
     </div>
     <div class="table-wrap">
@@ -177,7 +177,7 @@ $readinessTones = ['none' => 'red', 'partial' => 'amber', 'complete' => 'green']
                 <th scope="col">组件齐套</th>
                 <th scope="col">已覆盖 / 组件数</th>
                 <th scope="col">含被拒组件</th>
-                <th scope="col">组成明细（数量系数）</th>
+                <th scope="col">组成明细（净含量 / 损耗率）</th>
             </tr>
             </thead>
             <tbody>

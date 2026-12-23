@@ -68,10 +68,10 @@ $db->exec('CREATE TABLE Materials (
 )');
 $db->exec('CREATE TABLE Material_Compositions (
     composition_id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, parent_material_id INTEGER NOT NULL,
-    child_material_id INTEGER NOT NULL, quantity NUMERIC NOT NULL DEFAULT 1.00,
+    child_material_id INTEGER NOT NULL, quantity NUMERIC NOT NULL DEFAULT 1.00, loss_rate NUMERIC NOT NULL DEFAULT 0,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(project_id, parent_material_id, child_material_id), UNIQUE(project_id, composition_id),
-    CHECK(parent_material_id <> child_material_id), CHECK(quantity > 0)
+    CHECK(parent_material_id <> child_material_id), CHECK(quantity > 0), CHECK(loss_rate >= 0)
 )');
 $db->exec('CREATE TABLE Auxiliary_Materials (
     aux_id INTEGER PRIMARY KEY AUTOINCREMENT, aux_name TEXT NOT NULL, unit TEXT NOT NULL, description TEXT,
@@ -785,6 +785,63 @@ bomCheck(
 );
 
 echo "Bulk quantity save tests passed.\n";
+
+// ============================================================================
+// 损耗率行内可编辑（2026-12-23）：组价页与材料管理写同一列 loss_rate，
+// 百分比录入（填 3 = 3%），存小数；计算数量按 净含量 ×(1+损耗率) 放大。
+// ============================================================================
+$lossVersionBefore = (int) $costings->requireCosting(1, $costingId)['version'];
+$lossChanged = $costings->saveQuantities(1, $costingId, [], [], ['52' => '5']);
+bomCheck(
+    (int) ($lossChanged['loss_rates'] ?? -1) === 1
+        && $lossChanged['compositions'] === 0
+        && $lossChanged['resources'] === 0,
+    '损耗率行内改动应单独计入 loss_rates，不误记成净含量改动'
+);
+$lossEdge = $costings->compositionsForParent(1, 101)[0];
+bomCheck(abs((float) $lossEdge['loss_rate'] - 0.05) < 1e-9, '损耗率按百分比收、按小数额存（3 → 0.0300）');
+// 净含量没动，所以只递增一次版本。
+bomCheck(
+    (int) $costings->requireCosting(1, $costingId)['version'] === $lossVersionBefore + 1,
+    '损耗率改动应递增一次 version'
+);
+// 计算数量 = 净含量 ×(1+损耗率)：2.50 × 1.05 = 2.625。
+// 子件 103 本来没报价（专门用来验缺价），这里临时给一条报价，重算完再撤回。
+$db->exec("INSERT INTO Material_Quotations (quotation_id, project_id, supplier_material_id, material_id, purchase_unit_price, quotation_date, currency_code, status, tax_status, pricing_unit, valid_from) VALUES
+    (99, 1, 1, 103, 4.0000, '2026-11-10', 'CNY', 'active', 'taxable', 'm', '2026-11-10')");
+$recalc->recalc(1, $costingId, 1, $today);
+$lossResults = $costings->listResults(1, $costingId);
+$lossCompositionResult = null;
+foreach ($lossResults as $lossResult) {
+    if ((int) ($lossResult['composition_id'] ?? 0) === 52) {
+        $lossCompositionResult = $lossResult;
+    }
+}
+bomCheck(
+    $lossCompositionResult !== null
+        && abs((float) $lossCompositionResult['quantity'] - 2.625) < 1e-6,
+    '重算应按 净含量 ×(1+损耗率) 生成计算数量'
+);
+$db->exec('DELETE FROM Material_Quotations WHERE quotation_id = 99');
+// 原样回传当前损耗率：判定没改动。
+$lossUnchanged = $costings->saveQuantities(1, $costingId, [], [], ['52' => '5']);
+bomCheck((int) ($lossUnchanged['loss_rates'] ?? -1) === 0, '损耗率没有改动不应产生写入');
+// 负数与超两位小数一律拒绝。
+bomExpectStatus(
+    fn () => $costings->saveQuantities(1, $costingId, [], [], ['52' => '-1']),
+    422,
+    '负损耗率必须拒绝'
+);
+bomExpectStatus(
+    fn () => $costings->saveQuantities(1, $costingId, [], [], ['52' => '1.234']),
+    422,
+    '损耗率超过两位小数必须拒绝'
+);
+// 复原为 0，后续断言按无损耗口径。
+$costings->saveQuantities(1, $costingId, [], [], ['52' => '0']);
+bomCheck(abs((float) $costings->compositionsForParent(1, 101)[0]['loss_rate']) < 1e-9, '损耗率应能改回 0');
+
+echo "Composition loss-rate save tests passed.\n";
 
 echo "Project isolation tests passed.\n";
 

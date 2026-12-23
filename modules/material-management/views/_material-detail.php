@@ -66,15 +66,22 @@ $natureTone = match ($material['business_nature']) {
 <section class="drawer-section">
     <h3 class="drawer-section-title">组成关系</h3>
     <?php if ($detail['children'] !== []): ?>
-        <p class="drawer-hint">本材料为组合父项，下列子件按其数量系数随父项组价。</p>
+        <p class="drawer-hint">本材料为组合父项，下列子件按「净含量 ×(1+损耗率)」随父项组价。</p>
         <table class="report-table drawer-table">
-            <thead><tr><th>子件</th><th>编码</th><th class="is-numeric">数量系数</th><th>单位</th></tr></thead>
+            <thead><tr><th>子件</th><th>编码</th><th class="is-numeric">净含量</th><th class="is-numeric">损耗率</th><th class="is-numeric">实际用量</th><th>单位</th></tr></thead>
             <tbody>
             <?php foreach ($detail['children'] as $child): ?>
+                <?php
+                $childLossRate = (float) ($child['loss_rate'] ?? 0);
+                $childLossPercent = rtrim(rtrim(number_format($childLossRate * 100, 2, '.', ''), '0'), '.');
+                $childEffective = (float) $child['quantity'] * (1 + $childLossRate);
+                ?>
                 <tr>
                     <td class="material-primary"><?= $escape($child['material_name']) ?></td>
                     <td><?= $escape(($child['material_code'] ?? '') !== '' ? $child['material_code'] : '—') ?></td>
                     <td class="is-numeric"><?= $escape(number_format((float) $child['quantity'], 2, '.', '')) ?></td>
+                    <td class="is-numeric"><?= $escape(($childLossPercent === '' ? '0' : $childLossPercent) . '%') ?></td>
+                    <td class="is-numeric"><?= $escape(rtrim(rtrim(number_format($childEffective, 4, '.', ''), '0'), '.')) ?></td>
                     <td><?= $escape($child['unit']) ?></td>
                 </tr>
             <?php endforeach; ?>
@@ -84,9 +91,14 @@ $natureTone = match ($material['business_nature']) {
         <p class="drawer-hint">本材料为组成子件，随下列父项一起组价。</p>
         <ul class="drawer-list">
             <?php foreach ($detail['parents'] as $parent): ?>
+                <?php
+                $parentLossRate = (float) ($parent['loss_rate'] ?? 0);
+                $parentLossPercent = rtrim(rtrim(number_format($parentLossRate * 100, 2, '.', ''), '0'), '.');
+                $parentEffective = (float) $parent['quantity'] * (1 + $parentLossRate);
+                ?>
                 <li>
                     <span class="material-primary"><?= $escape($parent['material_name']) ?></span>
-                    <span class="muted">每 1 <?= $escape($parent['unit']) ?> 需 <?= $escape(number_format((float) $parent['quantity'], 2, '.', '')) ?> <?= $escape($material['unit']) ?></span>
+                    <span class="muted">每 1 <?= $escape($parent['unit']) ?> 需净 <?= $escape(number_format((float) $parent['quantity'], 2, '.', '')) ?> <?= $escape($material['unit']) ?>，损耗 <?= $escape(($parentLossPercent === '' ? '0' : $parentLossPercent) . '%') ?>，实际 <?= $escape(rtrim(rtrim(number_format($parentEffective, 4, '.', ''), '0'), '.')) ?> <?= $escape($material['unit']) ?></span>
                 </li>
             <?php endforeach; ?>
         </ul>

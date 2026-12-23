@@ -31,7 +31,7 @@ $db->exec('CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_i
 $db->exec('CREATE TABLE Buildings (building_id INTEGER PRIMARY KEY, project_id INTEGER, building_number TEXT, building_name TEXT)');
 $db->exec('CREATE TABLE Material_Categories (category_id INTEGER PRIMARY KEY AUTOINCREMENT, category_name TEXT NOT NULL, parent_category_id INTEGER, sort_order INTEGER NOT NULL DEFAULT 0)');
 $db->exec('CREATE TABLE Materials (material_id INTEGER PRIMARY KEY, project_id INTEGER, material_code TEXT, material_name TEXT NOT NULL, unit TEXT NOT NULL, category_id INTEGER, default_quotation_id INTEGER, UNIQUE(project_id, material_code))');
-$db->exec('CREATE TABLE Material_Compositions (composition_id INTEGER PRIMARY KEY, project_id INTEGER, parent_material_id INTEGER, child_material_id INTEGER, quantity NUMERIC NOT NULL, UNIQUE(project_id, parent_material_id, child_material_id), UNIQUE(project_id, composition_id))');
+$db->exec('CREATE TABLE Material_Compositions (composition_id INTEGER PRIMARY KEY, project_id INTEGER, parent_material_id INTEGER, child_material_id INTEGER, quantity NUMERIC NOT NULL, loss_rate NUMERIC NOT NULL DEFAULT 0, UNIQUE(project_id, parent_material_id, child_material_id), UNIQUE(project_id, composition_id))');
 $db->exec('CREATE TABLE Auxiliary_Materials (aux_id INTEGER PRIMARY KEY, aux_name TEXT NOT NULL, unit TEXT NOT NULL, description TEXT, created_by INTEGER, updated_by INTEGER, UNIQUE(aux_name))');
 $db->exec('CREATE TABLE Material_Quotations (quotation_id INTEGER PRIMARY KEY, project_id INTEGER, supplier_material_id INTEGER, material_id INTEGER, purchase_unit_price NUMERIC NOT NULL, quotation_date TEXT, currency_code TEXT, confirmed_tax_rate NUMERIC NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1, valid_from TEXT, valid_to TEXT, status TEXT, tax_status TEXT, pricing_unit TEXT, UNIQUE(project_id, quotation_id))');
 $db->exec('CREATE TABLE resource_catalog (catalog_id INTEGER PRIMARY KEY, catalog_type TEXT, name TEXT NOT NULL, unit TEXT NOT NULL, description TEXT, created_by INTEGER, created_at TEXT, updated_at TEXT, UNIQUE(catalog_type, name))');
@@ -247,8 +247,15 @@ foreach (['data-combo', 'data-combo-input', 'name="child_material_id"'] as $need
         throw new RuntimeException("添加子材料对话框缺少搜索选择器「{$needle}」。");
     }
 }
+// 损耗率必须在组价页就能改（2026-12-23）：行内输入挂到批量保存表单，另有只读实际用量列。
+foreach (['name="comp_loss[', 'data-cost-loss', 'data-cost-effective', 'name="loss_rate"'] as $needle) {
+    if (!str_contains($detailHtml, $needle)) {
+        throw new RuntimeException("组价详情页缺少损耗率可编辑控件「{$needle}」。");
+    }
+}
 echo "PASS  GET costing-detail 详情页带成本预览区块\n";
 echo "PASS  添加子材料对话框带搜索组件\n";
+echo "PASS  组成行内可编辑损耗率并展示实际用量\n";
 
 $db->exec("DELETE FROM ProjectO_Migrations WHERE migration = 'bom.costing/202612140002_unify_auxiliary_catalog.sql'");
 http_response_code(200);

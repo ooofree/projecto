@@ -171,7 +171,7 @@ final class RecalcEngine
     private function readCompositions(int $projectId, int $parentMaterialId): array
     {
         $stmt = $this->db->prepare(
-            'SELECT composition_id, child_material_id, quantity
+            'SELECT composition_id, child_material_id, quantity, loss_rate
              FROM Material_Compositions
              WHERE project_id = :project_id AND parent_material_id = :parent_id'
         );
@@ -223,7 +223,10 @@ final class RecalcEngine
             'costing_id' => $costingId,
             'composition_id' => (int) $comp['composition_id'],
             'resource_line_id' => null,
-            'quantity' => $this->coefficientToQuantity((string) $comp['quantity']),
+            'quantity' => $this->coefficientToQuantity(
+                (string) $comp['quantity'],
+                (string) ($comp['loss_rate'] ?? '0')
+            ),
             'resolved' => $resolved,
             'userId' => $userId,
         ];
@@ -248,12 +251,18 @@ final class RecalcEngine
     }
 
     /**
-     * 系数 decimal(10,2) → 计算数量 decimal(18,6)。损耗做进数量系数（决策 3），
-     * 录入时已含损耗；当前无显式 loss_rate 字段，计算数量＝系数。
+     * 净含量 decimal(10,2) 与损耗率 decimal(7,4) → 计算数量 decimal(18,6)。
+     * 2026-12-23 起 quantity 是净含量，损耗单列：计算数量 = 净含量 × (1 + 损耗率)，
+     * 例如 2.00 净含量 + 5% 损耗 = 2.10。
      */
-    private function coefficientToQuantity(string $coefficient): string
+    private function coefficientToQuantity(string $coefficient, string $lossRate = '0'): string
     {
-        return number_format((float) $coefficient, 6, '.', '');
+        $quantity = (float) $coefficient;
+        $rate = (float) $lossRate;
+        if ($rate > 0) {
+            $quantity *= 1 + $rate;
+        }
+        return number_format($quantity, 6, '.', '');
     }
 
     /** @param array<string, mixed> $row */
