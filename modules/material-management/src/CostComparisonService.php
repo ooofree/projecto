@@ -84,6 +84,8 @@ final class CostComparisonService
             'unestimated_items' => 0,
             'unlinked_items' => 0,
             'measured' => 0.0,
+            'actual' => 0.0,
+            'has_actual' => false,
         ];
         $itemRows = [];
         $totals = [
@@ -224,6 +226,8 @@ final class CostComparisonService
                 continue;
             }
             $crossActual += $net;
+            $cross['actual'] += $net;
+            $cross['has_actual'] = true;
             $crossMaterials++;
         }
 
@@ -233,7 +237,7 @@ final class CostComparisonService
         }
         usort($disciplineRows, static fn (array $a, array $b): int => [$a['order'], $a['code']] <=> [$b['order'], $b['code']]);
 
-        $materials = $this->materialRows($projectId, $items, $costing, $actual, $estimated, $discipline, $materialDisciplines);
+        $materials = $this->materialRows($projectId, $items, $costing, $actual, $estimated, $discipline, $materialDisciplines, $disciplines);
 
         return [
             'overview' => [
@@ -494,7 +498,7 @@ final class CostComparisonService
 
         $disciplineLabel = $discipline === '' ? '全部专业' : $discipline;
         $metaLine = '口径: 清单收入与组价成本均为不含税；实际成本只取费用记录净额（不含采购收货/劳务/财务实付层）；实际未接入不按 0 计；不显示利润率';
-        $filterLine = '筛选: ' . $disciplineLabel . ' · 清单 ' . (int) $overview['items'] . ' 项';
+        $filterLine = '范围: ' . $disciplineLabel . ' · 清单 ' . (int) $overview['items'] . ' 项';
         $printedAt = '导出时间: ' . (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Shanghai')))->format('Y-m-d H:i:s') . '（CST）';
 
         $sheet1Rows = [];
@@ -568,8 +572,7 @@ final class CostComparisonService
             ],
         ];
 
-        $statusLabels = ['collected' => '已归集', 'uncollected' => '未归集实际', 'unpriced' => '未组价', 'unestimated' => '未测算量'];
-        $moneyOr = static fn ($value, string $empty): string|float => $value === null ? $empty : (float) $value;
+        // 第二节按专业对比（与页面第二节柱状图同源，行＝专业 + 跨专业桶）：材料级明细在「三价对比(按材料)」。
         $sheet2Rows = [];
         $sheet2Accents = [];
         $targetTotal = 0.0;
@@ -577,38 +580,34 @@ final class CostComparisonService
         $diffTotal = 0.0;
         $hasTarget = false;
         $hasActual = false;
-        foreach ($report['materials'] as $row) {
-            if ($row['target_cost'] !== null) {
-                $targetTotal += (float) $row['target_cost'];
+        foreach ($buckets as $row) {
+            $rowMeasured = (float) $row['measured'] > 0;
+            $rowHasActual = (bool) ($row['has_actual'] ?? false);
+            // 与页面第二节同一取舍：没有测算成本也没有实际成本的专业不出行（那些专业在第一张表里已经列过）。
+            if (!$rowMeasured && !$rowHasActual) {
+                continue;
+            }
+            if ($rowMeasured) {
+                $targetTotal += (float) $row['measured'];
                 $hasTarget = true;
             }
-            if ($row['actual_cost'] !== null) {
-                $actualTotal += (float) $row['actual_cost'];
+            if ($rowHasActual) {
+                $actualTotal += (float) $row['actual'];
                 $hasActual = true;
             }
-            if ($row['diff'] !== null) {
-                $diffTotal += (float) $row['diff'];
+            $rowDiff2 = ($rowMeasured && $rowHasActual) ? (float) $row['measured'] - (float) $row['actual'] : null;
+            if ($rowDiff2 !== null) {
+                $diffTotal += $rowDiff2;
             }
-            $qtyDiff = ($row['boq_qty'] !== null && $row['estimate_qty'] !== null)
-                ? (float) $row['boq_qty'] - (float) $row['estimate_qty']
-                : null;
             $sheet2Rows[] = [
-                (string) $row['category_name'],
-                (string) $row['material_code'],
-                (string) $row['material_name'],
-                (string) $row['unit'],
-                $moneyOr($row['boq_qty'] === null ? null : $this->roundQty($row['boq_qty']), '未知'),
-                $moneyOr($row['estimate_qty'] === null ? null : $this->roundQty($row['estimate_qty']), '未知'),
-                $moneyOr($qtyDiff === null ? null : $this->roundQty($qtyDiff), '未知'),
-                $moneyOr($row['unit_cost'] === null ? null : $this->roundMoney($row['unit_cost']), '未组价'),
-                $moneyOr($row['target_cost'] === null ? null : $this->roundMoney($row['target_cost']), $row['unit_cost'] === null ? '未组价' : '未测算量'),
-                $moneyOr($row['actual_cost'] === null ? null : $this->roundMoney($row['actual_cost']), '未归集'),
-                $moneyOr($row['diff'] === null ? null : $this->roundMoney($row['diff']), '—'),
-                $statusLabels[$row['status']] ?? '未知',
+                (string) $row['name'],
+                $rowMeasured ? $this->roundMoney($row['measured']) : '未测算量',
+                $rowHasActual ? $this->roundMoney($row['actual']) : ($report['actual_connected'] ? '未归集' : '未接入'),
+                $rowDiff2 === null ? '—' : $this->roundMoney($rowDiff2),
+                $rowMeasured ? ($rowHasActual ? '已对比' : ($report['actual_connected'] ? '未归集实际' : '未接入')) : '未测算量',
             ];
-            $accent = $this->accentFor($row['diff']);
-            if ($accent !== null) {
-                $sheet2Accents['K' . (7 + count($sheet2Rows) - 1)] = $accent;
+            if (($accent = $this->accentFor($rowDiff2)) !== null) {
+                $sheet2Accents['D' . (7 + count($sheet2Rows) - 1)] = $accent;
             }
         }
         $dataCount2 = count($sheet2Rows);
@@ -616,30 +615,23 @@ final class CostComparisonService
             $totalDiff2 = ($hasTarget && $hasActual) ? $diffTotal : null;
             $sheet2Rows[] = [
                 '合计',
-                '',
-                '',
-                '',
-                '',
-                '',
-                '',
-                '',
                 $hasTarget ? $this->roundMoney($targetTotal) : '未测算量',
                 $hasActual ? $this->roundMoney($actualTotal) : '未接入',
                 $totalDiff2 === null ? '—' : $this->roundMoney($totalDiff2),
                 '',
             ];
             if (($accent = $this->accentFor($totalDiff2)) !== null) {
-                $sheet2Accents['K' . (7 + $dataCount2)] = $accent;
+                $sheet2Accents['D' . (7 + $dataCount2)] = $accent;
             }
         }
         $sheet2 = [
             'name' => '测算与实际成本',
-            'headers' => ['分类', '材料编码', '材料', '单位', '清单量', '测算量', '量差(清单-测算)', 'BOM单价', '测算成本(=BOM×测算量)', '实际成本', '差额(测算-实际)', '状态'],
+            'headers' => ['专业', '测算成本(BOM×测算量)', '实际成本(净额)', '差额(测算-实际)', '状态'],
             'rows' => $sheet2Rows,
             'options' => [
                 'title' => '测算成本与实际成本 · ' . $projectName,
-                'meta' => [$printedAt, $filterLine, $metaLine, '测算成本＝BOM单价×测算量；没录测算量的材料写「未测算量」，不拿清单量顶替'],
-                'fixedWidths' => [0 => 14.0, 1 => 16.0, 2 => 30.0, 3 => 8.0, 4 => 11.0, 5 => 11.0, 6 => 15.0, 7 => 12.0, 8 => 20.0, 9 => 14.0, 10 => 16.0, 11 => 12.0],
+                'meta' => [$printedAt, $filterLine, $metaLine, '按专业一行，只列有测算成本或实际成本的专业；测算成本＝BOM单价×测算量，实际成本取该专业材料的费用净额，跨专业/未挂清单单列不摊；材料级明细见「三价对比(按材料)」'],
+                'fixedWidths' => [0 => 22.0, 1 => 22.0, 2 => 20.0, 3 => 18.0, 4 => 14.0],
                 'highlightRows' => $dataCount2 > 0 ? [7 + $dataCount2] : [],
                 'accentCells' => $sheet2Accents,
             ],
@@ -846,7 +838,7 @@ final class CostComparisonService
                 'title' => '三价对比 · ' . $projectName,
                 'meta' => [
                     $printedAt,
-                    '范围: 全部专业 · 三价对比不随页面上方的专业筛选收敛',
+                    '范围: 全部专业 · 三价对比含全部专业的材料',
                     '口径: 清单合价＝清单量×甲方综合单价（不含税）；测算成本＝BOM单价（组价成本单价）×测算量；实际净额＝实际费用记录净额；清单-测算含「清单量 vs 测算量」的量差，差额正绿负红',
                 ],
                 'fixedWidths' => [0 => 18.0, 1 => 16.0, 2 => 30.0, 3 => 8.0, 4 => 8.0, 5 => 12.0, 6 => 12.0, 7 => 14.0, 8 => 10.0, 9 => 12.0, 10 => 14.0, 11 => 14.0, 12 => 14.0, 13 => 14.0, 14 => 12.0],
@@ -1060,7 +1052,8 @@ final class CostComparisonService
         array $actual,
         array $estimated,
         string $discipline,
-        array $materialDisciplines
+        array $materialDisciplines,
+        array $disciplineMap = []
     ): array {
         $boqQty = [];
         $boqItems = [];
@@ -1131,11 +1124,28 @@ final class CostComparisonService
                 $status = 'collected';
             }
 
+            // 材料归属：单专业材料写专业名；被多个专业引用写跨专业；没有清单项写未挂清单。
+            // 明细表按专业排在前面，和上面两张按专业的图对得上。
+            $codes = array_keys($materialDisciplines[$materialId] ?? []);
+            if ($codes === []) {
+                $disciplineName = '未挂清单';
+                $disciplineOrder = 9100;
+            } elseif (count($codes) > 1) {
+                $disciplineName = '跨专业';
+                $disciplineOrder = 9000;
+            } else {
+                $code = (string) $codes[0];
+                $disciplineName = (string) ($disciplineMap[$code]['name'] ?? $code);
+                $disciplineOrder = (int) ($disciplineMap[$code]['order'] ?? 500);
+            }
+
             $rows[] = [
                 'material_id' => $materialId,
                 'material_code' => (string) $material['material_code'],
                 'material_name' => (string) $material['material_name'],
                 'unit' => (string) $material['unit'],
+                'discipline_name' => $disciplineName,
+                'discipline_order' => $disciplineOrder,
                 'category_name' => (string) $material['category_name'],
                 'category_sort' => (int) $material['category_sort'],
                 'boq_items' => $boqItems[$materialId] ?? null,
@@ -1150,8 +1160,8 @@ final class CostComparisonService
         }
 
         usort($rows, static function (array $a, array $b): int {
-            return [$a['category_sort'], $a['category_name'], $a['material_name']]
-                <=> [$b['category_sort'], $b['category_name'], $b['material_name']];
+            return [$a['discipline_order'], $a['category_sort'], $a['category_name'], $a['material_name']]
+                <=> [$b['discipline_order'], $b['category_sort'], $b['category_name'], $b['material_name']];
         });
 
         return $rows;

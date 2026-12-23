@@ -55,7 +55,10 @@ foreach ($report['items'] as $item) {
 // 表一行：按专业 + 跨专业桶（有数据时才追加）
 $tableBuckets = $disciplineRows;
 $crossRow = $report['cross'] ?? null;
-if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['measured'] > 0)) {
+if ($crossRow !== null
+    && ((int) $crossRow['items'] > 0
+        || (float) $crossRow['measured'] > 0
+        || (float) ($crossRow['actual'] ?? 0) > 0)) {
     $tableBuckets[] = $crossRow;
 }
 ?>
@@ -149,24 +152,6 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
             <span class="muted">按专业一行两根柱，清单合价与测算成本共用一根金额轴；测算成本＝BOM 单价×测算量，差额只覆盖已测算部分</span>
         </div>
     </div>
-    <form method="get" class="toolbar" role="search" aria-label="筛选清单成本对比">
-        <input type="hidden" name="page" value="cost-comparison">
-        <label>按专业
-            <select name="discipline">
-                <option value="">全部专业</option>
-                <?php foreach ($disciplineRows as $discipline): ?>
-                    <option value="<?= $escape($discipline['code']) ?>"<?= $filterDiscipline === $discipline['code'] ? ' selected' : '' ?>>
-                        <?= $escape($discipline['name']) ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
-        </label>
-        <button class="button button-secondary" type="submit">筛选</button>
-        <?php if ($filterDiscipline !== ''): ?>
-            <a class="button button-quiet" href="?page=cost-comparison">清除筛选</a>
-        <?php endif; ?>
-    </form>
-
     <?php if ($disciplineRows === []): ?>
         <p class="empty-state">当前项目还没有招标清单，先到<a href="?page=tender-list">招标清单</a>导入或录入。</p>
     <?php else: ?>
@@ -360,7 +345,7 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
     <div class="panel-heading">
         <div>
             <h2>二、测算成本与实际成本</h2>
-            <span class="muted">作为对比单元的是材料，一个材料一行两根柱；测算成本＝BOM 单价×测算量，实际成本＝该材料的费用净额</span>
+            <span class="muted">按专业一行两根柱，只列有测算成本或实际成本的专业（没有数据的专业在第一节里已经是空口子，不在这里重复占行）；测算成本＝BOM 单价×测算量，实际成本＝该专业材料的费用净额，跨专业 / 未挂清单单列不摊到专业</span>
         </div>
     </div>
     <?php
@@ -383,19 +368,20 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
         <p class="empty-state">还没有可对比的材料：先给清单项挂父材料并完成组价，或登记实际费用。</p>
     <?php else: ?>
         <?php
-        // 第二节的图：一个材料一行，测算成本与实际净额两根柱；实际未接入时全部画虚线占位。
-        $materialChartRows = [];
-        foreach ($materials as $row) {
-            if ($row['target_cost'] !== null) {
-                $targetCell = (float) $row['target_cost'];
-            } else {
-                $targetCell = $row['unit_cost'] === null ? '未组价' : '未测算量';
+        // 第二节的图：一个专业一行，测算成本与实际净额两根柱。
+        // 只收有测算成本或实际成本的专业：没有数据的专业在第一节已经占过一行，这里再摆一排虚线只是白占高度。
+        $actualChartRows = [];
+        foreach ($tableBuckets as $row) {
+            $rowMeasured = (float) $row['measured'] > 0;
+            $rowHasActual = (bool) ($row['has_actual'] ?? false);
+            if (!$rowMeasured && !$rowHasActual) {
+                continue;
             }
-            $materialChartRows[] = [
-                'label' => (string) $row['material_name'],
+            $actualChartRows[] = [
+                'label' => (string) $row['name'],
                 'values' => [
-                    'measured' => $targetCell,
-                    'actual' => $row['actual_cost'] !== null ? (float) $row['actual_cost'] : '未归集',
+                    'measured' => $rowMeasured ? (float) $row['measured'] : '未测算量',
+                    'actual' => $rowHasActual ? (float) $row['actual'] : '未归集',
                 ],
             ];
         }
@@ -403,23 +389,28 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
             ['key' => 'measured', 'label' => '测算成本（BOM×测算量）', 'swatch' => 'is-measured', 'bar' => 'cmp-bar-measured', 'empty' => '未测算量'],
             ['key' => 'actual', 'label' => '实际成本（净额）', 'swatch' => 'is-actual', 'bar' => 'cmp-bar-actual', 'empty' => '未归集'],
         ];
-        $barsRows = $materialChartRows;
-        $barsAria = '各材料测算成本与实际成本横向对比柱状图';
+        $barsRows = $actualChartRows;
+        $barsAria = '各专业测算成本与实际成本横向对比柱状图';
         $barsHint = '未归集 / 未测算量画虚线占位，不按 0 计 · 点图例可暂时划掉该系列';
         $barsNote = $actualConnected
-            ? '两根柱都是金额：测算成本按 BOM 单价×测算量，实际成本取该材料的费用记录净额；量差与 BOM 单价见下方明细表。'
+            ? '两根柱都是金额：测算成本按 BOM 单价×测算量落到专业，实际成本取该专业材料的费用净额；跨专业 / 未挂清单不摊进专业，单独一行。材料级的清单量、测算量、量差、BOM 单价见下方明细表。'
             : '本项目还没有实际费用记录，实际成本全部是「未归集」虚线占位；等实际费用登记后，这里自动变成真实柱子（不按 0 计）。';
         ?>
+        <?php if ($actualChartRows === []): ?>
+            <p class="empty-state">还没有专业级测算成本或实际成本：材料完成组价并录入测算量，或登记实际费用后，这里按专业出柱。</p>
+        <?php else: ?>
         <div class="costcmp-chart" data-cmp-chart>
             <?php require __DIR__ . '/_costcmp-bars.php'; ?>
         </div>
+        <?php endif; ?>
 
         <details class="costcmp-detail">
-            <summary>材料明细表（清单量、测算量、量差、BOM 单价、状态）</summary>
+            <summary>材料明细表（专业、清单量、测算量、量差、BOM 单价、状态）</summary>
         <div class="table-scroll">
             <table class="data-table costcmp-table costcmp-table--materials">
                 <thead>
                     <tr>
+                        <th>专业</th>
                         <th>分类</th>
                         <th>材料编码</th>
                         <th>材料</th>
@@ -448,6 +439,7 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
                         };
                         ?>
                         <tr>
+                            <td class="muted"><?= $escape((string) ($row['discipline_name'] ?? '')) ?></td>
                             <td class="muted"><?= $escape($row['category_name']) ?></td>
                             <td><code><?= $escape($row['material_code']) ?></code></td>
                             <td><?= $escape($row['material_name']) ?></td>
@@ -465,7 +457,7 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
                 </tbody>
                 <tfoot>
                     <tr>
-                        <th colspan="8">合计<?= $filterDiscipline !== '' ? '（当前筛选）' : '' ?></th>
+                        <th colspan="9">合计<?= $filterDiscipline !== '' ? '（当前筛选）' : '' ?></th>
                         <th class="costcmp-num"><?= $materialTotals['has_target'] ? $escape(number_format($materialTotals['target'], 2)) : '<span class="muted">—</span>' ?></th>
                         <th class="costcmp-num"><?= $materialTotals['has_actual'] ? $escape(number_format($materialTotals['actual'], 2)) : '<span class="muted">未接入</span>' ?></th>
                         <th class="costcmp-num"><?= ($materialTotals['has_target'] && $materialTotals['has_actual']) ? $signedMoney($materialTotals['diff']) : '<span class="muted">—</span>' ?></th>
@@ -506,9 +498,9 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
             $areaW = 560.0;    // 绘图区宽度，等于 100% 刻度
             $padR = 62.0;      // 右侧留白，放条尾金额
             $topAxis = 24.0;   // 顶部刻度区
-            $rowH = 54.0;      // 一行（两根条）的高度
-            $barH = 13.0;
-            $barGap = 6.0;
+            $rowH = 63.0;      // 一行（两根条）的高度
+            $barH = 18.0;
+            $barGap = 7.0;
             $barTop = ($rowH - ($barH * 2 + $barGap)) / 2;   // 两根条在行内垂直居中
             $chartW = $labelW + $areaW + $padR;
             $chartH = $topAxis + count($chartRows) * $rowH + 10.0;
@@ -522,7 +514,7 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
                 'barH' => $barH,
                 'gap' => $barGap,
                 'barTop' => $barTop,
-                'minRowH' => 26,
+                'minRowH' => 30,
                 'rows' => count($chartRows),
                 'labelDy' => 4,
                 'valueDy' => 3.7,
@@ -565,7 +557,7 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
                                 <g data-series="income" transform="translate(0 <?= $fmt($barTop) ?>)"
                                    data-v="<?= $escape((string) round((float) $row['income'], 2)) ?>">
                                     <rect class="cmp-bar-income" x="<?= $fmt($labelW) ?>" y="0"
-                                          width="<?= $fmt($incomeW) ?>" height="<?= $fmt($barH) ?>" rx="3" />
+                                          width="<?= $fmt($incomeW) ?>" height="<?= $fmt($barH) ?>" />
                                     <?php $incomeIn = $incomeW > $areaW - 80; ?>
                                     <text class="cmp-value<?= $incomeIn ? ' cmp-value--in' : '' ?>"
                                           x="<?= $fmt($incomeIn ? $labelW + $incomeW - 8 : $labelW + $incomeW + 8) ?>"
@@ -578,7 +570,7 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
                             <?php if ($row['actual'] === null): ?>
                                 <g data-series="actual" transform="translate(0 <?= $fmt($actualY) ?>)">
                                     <rect class="cmp-empty" x="<?= $fmt($labelW) ?>" y="0"
-                                          width="96" height="<?= $fmt($barH) ?>" rx="3" />
+                                          width="96" height="<?= $fmt($barH) ?>" />
                                     <text class="cmp-empty-text" x="<?= $fmt($labelW + 8) ?>" y="<?= $fmt($barH / 2 + 3.6) ?>">未归集</text>
                                 </g>
                             <?php else: ?>
@@ -586,7 +578,7 @@ if ($crossRow !== null && ((int) $crossRow['items'] > 0 || (float) $crossRow['me
                                 <g data-series="actual" transform="translate(0 <?= $fmt($actualY) ?>)"
                                    data-v="<?= $escape((string) round((float) $row['actual'], 2)) ?>">
                                     <rect class="cmp-bar-actual" x="<?= $fmt($labelW) ?>" y="0"
-                                          width="<?= $fmt(max(0.0, $actualW)) ?>" height="<?= $fmt($barH) ?>" rx="3" />
+                                          width="<?= $fmt(max(0.0, $actualW)) ?>" height="<?= $fmt($barH) ?>" />
                                     <?php $actualIn = $actualW > $areaW - 80; ?>
                                     <text class="cmp-value<?= $actualIn ? ' cmp-value--in' : '' ?>"
                                           x="<?= $fmt($actualIn ? $labelW + $actualW - 8 : $labelW + $actualW + 8) ?>"

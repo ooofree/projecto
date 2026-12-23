@@ -195,6 +195,17 @@ costComparisonCheck(str_contains($html, '测算成本与实际成本'), '页面�
 costComparisonCheck(str_contains($html, '<svg'), '页面应输出柱状图 SVG');
 costComparisonCheck(str_contains($html, '未归集'), '页面应标出未归集');
 costComparisonCheck(str_contains($html, '跨专业 / 未挂清单'), '柱状图应含跨专业柱');
+// 第一节不再提供「按专业」筛选控件；两张图都按专业一行，第二节行标签应是专业名而不是材料名。
+costComparisonCheck(!str_contains($html, 'aria-label="筛选清单成本对比"'), '第一节不应再有按专业筛选表单');
+costComparisonCheck(!str_contains($html, '>筛选</button>'), '第一节不应再有筛选按钮');
+$chartLabels = [];
+$secondChartHtml = $html;
+$sectionTwoPos = strpos($html, '二、测算成本与实际成本');
+if ($sectionTwoPos !== false) {
+    $secondChartHtml = substr($html, $sectionTwoPos);
+}
+costComparisonCheck(substr_count($secondChartHtml, 'cmp-bar-actual') > 0, '第二节应画实际成本柱');
+costComparisonCheck(str_contains($secondChartHtml, '装饰') && str_contains($secondChartHtml, '电气'), '第二节柱状图行标签应是专业名');
 // 差额着色：装饰 15000 收入 − 10100 测算 = 4900，为正应给绿字 class。
 costComparisonCheck(str_contains($html, 'is-pos'), '差额为正时应输出 is-pos（绿）');
 $negative = $report;
@@ -320,17 +331,29 @@ costComparisonCheck(count($sheets[0]['rows']) === 4, '两个专业 + 跨专业 +
 costComparisonCheck($sheets[0]['rows'][2][0] === '跨专业 / 未挂清单', '第三行应是跨专业桶');
 costComparisonCheck($sheets[0]['rows'][3][0] === '合计', '最后一行应是合计');
 costComparisonNear(7200.0, (float) $sheets[0]['rows'][3][5], '导出合计测算成本应为 7200');
-$m2Row = null;
+costComparisonCheck($sheets[1]['headers'][0] === '专业', '测算与实际成本表第一列应是专业（与页面第二节同口径）');
+costComparisonCheck($sheets[1]['headers'][1] === '测算成本(BOM×测算量)' && $sheets[1]['headers'][2] === '实际成本(净额)', '测算与实际表两列应是测算成本与实际成本');
+costComparisonCheck(count($sheets[1]['rows']) === 4, '测算与实际表：两个专业 + 跨专业 + 合计应为 4 行');
+$decorRow2 = null;
 foreach ($sheets[1]['rows'] as $sheetRow) {
-    if ($sheetRow[1] === 'M-002') {
-        $m2Row = $sheetRow;
+    if ($sheetRow[0] === '装饰') {
+        $decorRow2 = $sheetRow;
     }
 }
-costComparisonCheck($m2Row !== null, '材料表应包含 M-002');
-costComparisonCheck($m2Row[8] === '未组价' && $m2Row[9] === 1500.0, '没有组价计价行的材料：测算写未组价，实际照实写净额');
+costComparisonCheck($decorRow2 !== null, '测算与实际表应包含装饰专业');
+costComparisonNear(7200.0, (float) $decorRow2[1], '装饰行测算成本应是该专业材料的 BOM×测算量合计 7200');
+costComparisonNear(4500.0, (float) $decorRow2[2], '装饰行实际成本应是 m1 3000 + m2 1500');
+costComparisonNear(2700.0, (float) $decorRow2[3], '装饰行差额应是 7200−4500');
+costComparisonCheck($decorRow2[4] === '已对比', '两端都有值的专业状态应是已对比');
 $emptySheets = $service->exportSheets(2, '空项目');
-costComparisonCheck($emptySheets[1]['rows'] === [], '空项目材料表应为空');
+costComparisonCheck($emptySheets[1]['rows'] === [], '空项目测算与实际表应为空');
 costComparisonCheck($emptySheets[2]['rows'] === [], '空项目柱状图数据应为空');
+
+// 材料明细表带专业列，且按专业顺序排（专业在前、分类在后），和上面两张按专业的图对得上。
+$materialDisciplineNames = array_column($service->report(1)['materials'], 'discipline_name');
+costComparisonCheck($materialDisciplineNames !== [] && !in_array('', $materialDisciplineNames, true), '材料行应带上专业名');
+costComparisonCheck(in_array('装饰', $materialDisciplineNames, true), '单专业材料应落到自己的专业');
+costComparisonCheck(in_array('跨专业', $materialDisciplineNames, true), '被两个专业引用的材料应标跨专业');
 
 // 单专业导出：只有一张表、只含本专业材料，列与页面明细表同序，合计行在最后。
 $disciplineSheets = $service->disciplineExportSheets(1, '测试项目', 'decor');

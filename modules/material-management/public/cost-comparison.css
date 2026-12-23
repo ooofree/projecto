@@ -134,7 +134,6 @@
     display: inline-block;
     width: 11px;
     height: 11px;
-    border-radius: 3px;
 }
 
 .costcmp-legend .is-income {
@@ -233,7 +232,6 @@ body.theme-dark .costcmp-chart .cmp-bar-actual {
 .costcmp-legend .is-empty {
     background: transparent;
     border: 1px dashed var(--border-strong);
-    border-radius: 3px;
 }
 
 /* 差额着色（2026-12-23）：正数绿=有节余/利润，负数红=超出清单价/超支。
@@ -559,36 +557,74 @@ body.theme-dark .costcmp-three .cmp-bar-actual {
     white-space: normal;
 }
 
-/* 表二（测算与实际，材料维度）12 列：固定列宽，避免材料名被挤成一字一行 */
+/* 表二（测算与实际，材料维度）13 列：列宽用百分比，永远等于容器宽度
+   —— 之前写死 1016px min-width，窗口或侧栏稍窄就出横向滚动条、状态列被切掉。
+   金额/数量列 nowrap 不拆行，只有材料名允许换行。 */
 .costcmp-table--materials {
-    width: 1000px;
-    min-width: 1000px;
+    /* 全局 .data-table 有 min-width:760px，会把这张 13 列的表顶出面板、右侧状态列被切 */
+    min-width: 0;
+    width: 100%;
     font-size: .74rem;
     table-layout: fixed;
 }
 
 .costcmp-table--materials th,
 .costcmp-table--materials td {
-    padding: 7px 9px;
+    /* 百分比列宽要连 padding 一起算，否则 13 列各多算出 16px，整表比面板宽、状态列被切 */
+    box-sizing: border-box;
+    padding: 6px 8px;
+}
+
+.costcmp-table--materials th:nth-child(1) { width: 5.2%; }   /* 专业 */
+.costcmp-table--materials th:nth-child(2) { width: 7.4%; }   /* 分类 */
+.costcmp-table--materials th:nth-child(3) { width: 8.8%; }  /* 材料编码 */
+.costcmp-table--materials th:nth-child(4) { width: 13.5%; }  /* 材料 */
+.costcmp-table--materials th:nth-child(5) { width: 3.8%; }   /* 单位 */
+.costcmp-table--materials th:nth-child(6) { width: 6.4%; }   /* 清单量 */
+.costcmp-table--materials th:nth-child(7) { width: 6.4%; }   /* 测算量 */
+.costcmp-table--materials th:nth-child(8) { width: 5.6%; }   /* 量差 */
+.costcmp-table--materials th:nth-child(9) { width: 8.0%; }   /* BOM 单价 */
+.costcmp-table--materials th:nth-child(10) { width: 9.4%; }  /* 测算成本 */
+.costcmp-table--materials th:nth-child(11) { width: 7.0%; }  /* 实际成本 */
+.costcmp-table--materials th:nth-child(12) { width: 6.5%; }  /* 差额 */
+.costcmp-table--materials th:nth-child(13) { width: 12.0%; } /* 状态 */
+
+/* 数字列不拆行（「23,483.25」断成两行最难看），只有材料名和编码允许换行 */
+.costcmp-table--materials td:nth-child(1),
+.costcmp-table--materials td:nth-child(2),
+.costcmp-table--materials td:nth-child(5),
+.costcmp-table--materials td:nth-child(6),
+.costcmp-table--materials td:nth-child(7),
+.costcmp-table--materials td:nth-child(8),
+.costcmp-table--materials td:nth-child(9),
+.costcmp-table--materials td:nth-child(10),
+.costcmp-table--materials td:nth-child(11),
+.costcmp-table--materials td:nth-child(12),
+.costcmp-table--materials td:nth-child(13) {
+    white-space: nowrap;
+}
+
+.costcmp-table--materials td:nth-child(3),
+.costcmp-table--materials td:nth-child(4) {
+    line-height: 1.35;
+    white-space: normal;
     overflow-wrap: break-word;
 }
 
-.costcmp-table--materials th:nth-child(1) { width: 66px; }
-.costcmp-table--materials th:nth-child(2) { width: 96px; }
-.costcmp-table--materials th:nth-child(3) { width: 164px; }
-.costcmp-table--materials th:nth-child(4) { width: 40px; }
-.costcmp-table--materials th:nth-child(5) { width: 64px; }
-.costcmp-table--materials th:nth-child(6) { width: 64px; }
-.costcmp-table--materials th:nth-child(7) { width: 80px; }
-.costcmp-table--materials th:nth-child(8) { width: 70px; }
-.costcmp-table--materials th:nth-child(9) { width: 100px; }
-.costcmp-table--materials th:nth-child(10) { width: 80px; }
-.costcmp-table--materials th:nth-child(11) { width: 78px; }
-.costcmp-table--materials th:nth-child(12) { width: 100px; }
+/* 窗口窄一点时整表缩字号，并把宽绰的列让一点给文字列 */
+@media (max-width: 1180px) {
+    .costcmp-table--materials {
+        font-size: .68rem;
+    }
 
-.costcmp-table--materials td:nth-child(3) {
-    line-height: 1.35;
-    white-space: normal;
+    .costcmp-table--materials th,
+    .costcmp-table--materials td {
+        padding: 6px 6px;
+    }
+
+    .costcmp-table--materials th:nth-child(2) { width: 8.4%; }  /* 分类 */
+    .costcmp-table--materials th:nth-child(3) { width: 9.2%; }  /* 材料编码 */
+    .costcmp-table--materials th:nth-child(4) { width: 12.1%; } /* 材料 */
 }
 
 /* 单专业页明细表底部的合计行 */

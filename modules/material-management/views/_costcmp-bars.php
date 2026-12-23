@@ -57,10 +57,11 @@ $barsLabelW = min(200.0, max(88.0, ceil($barsLongest) + 22.0));
 $barsPadR = 62.0;
 $barsAreaW = max(320.0, 746.0 - $barsLabelW - $barsPadR);
 $barsSlotCount = max(1, count($barsSeries));
-$barsBarH = 13.0;
-$barsGap = 6.0;
-$barsBarTop = 11.0;
-$barsRowH = max(26.0, $barsBarTop * 2 + $barsSlotCount * $barsBarH + ($barsSlotCount - 1) * $barsGap);
+// 柱厚 18（原 13）：柱体要有分量，一眼能认出是「一根柱」，不是一条线。
+$barsBarH = 18.0;
+$barsGap = 7.0;
+$barsBarTop = 10.0;
+$barsRowH = max(30.0, $barsBarTop * 2 + $barsSlotCount * $barsBarH + ($barsSlotCount - 1) * $barsGap);
 $barsTopAxis = 24.0;
 $barsChartW = $barsLabelW + $barsAreaW + $barsPadR;
 $barsChartH = $barsTopAxis + count($barsRows) * $barsRowH + 10.0;
@@ -88,7 +89,7 @@ $barsLayout = [
     'barH' => $barsBarH,
     'gap' => $barsGap,
     'barTop' => $barsBarTop,
-    'minRowH' => 26,
+    'minRowH' => 30,
     'rows' => count($barsRows),
     'labelDy' => 4,
     'valueDy' => 3.7,
@@ -149,7 +150,7 @@ $barsLayout = [
                             <?php $barsEmptyText = is_string($barsValue) && $barsValue !== '' ? $barsValue : $barsSeriesDef['empty']; ?>
                             <g data-series="<?= $escape($barsSeriesDef['key']) ?>" transform="translate(0 <?= $barsFmt($barsOffset) ?>)">
                                 <rect class="cmp-empty" x="<?= $barsFmt($barsLabelW) ?>" y="0" width="96"
-                                      height="<?= $barsFmt($barsBarH) ?>" rx="3" />
+                                      height="<?= $barsFmt($barsBarH) ?>" />
                                 <text class="cmp-empty-text" x="<?= $barsFmt($barsLabelW + 8) ?>" y="<?= $barsFmt($barsBarH / 2 + 3.6) ?>"><?= $escape($barsEmptyText) ?></text>
                             </g>
                         <?php else: ?>
@@ -160,7 +161,7 @@ $barsLayout = [
                             <g data-series="<?= $escape($barsSeriesDef['key']) ?>" transform="translate(0 <?= $barsFmt($barsOffset) ?>)"
                                data-v="<?= $escape((string) round((float) $barsValue, 2)) ?>">
                                 <rect class="<?= $escape($barsSeriesDef['bar']) ?>" x="<?= $barsFmt($barsLabelW) ?>" y="0"
-                                      width="<?= $barsFmt($barsWidth) ?>" height="<?= $barsFmt($barsBarH) ?>" rx="3" />
+                                      width="<?= $barsFmt($barsWidth) ?>" height="<?= $barsFmt($barsBarH) ?>" />
                                 <text class="cmp-value<?= $barsInside ? ' cmp-value--in' : '' ?>"
                                       x="<?= $barsFmt($barsInside ? $barsLabelW + $barsWidth - 8 : $barsLabelW + $barsWidth + 8) ?>"
                                       y="<?= $barsFmt($barsBarH / 2 + 3.7) ?>"

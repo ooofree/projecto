@@ -168,9 +168,9 @@ foreach ($rows as $row) {
             return $out . '…';
         };
         $topAxis = 22.0;
-        $barH = 6.0;
+        $barH = 8.0;
         $gapY = 6.0;
-        $barTop = 2.5;
+        $barTop = 3.5;
         // 行高按「整页真正有数的系列数」算：某个系列全页都没值（比如未接入的实际成本）就不给槽位，
         // 否则每行下半截永远是空白，行高与柱距看着不配。前台关图例时用同一套公式重算。
         $seriesDefs = [
@@ -189,7 +189,7 @@ foreach ($rows as $row) {
         }
         $slotCount = max(1, count($presentSeries));
         // 行高下限：材料名 10.5px，行与行之间要留出能分辨的空档，别让相邻两个材料贴在一起。
-        $minRowH = 26.0;
+        $minRowH = 30.0;
         $rowH = max($minRowH, $barTop * 2 + $slotCount * $barH + ($slotCount - 1) * $gapY);
         $chartW = $labelW + $areaW + $padR;
         $chartH = $topAxis + $materialCount * $rowH + 10.0;
@@ -282,7 +282,7 @@ foreach ($rows as $row) {
                                 <g data-series="<?= $escape($bar['series']) ?>" transform="translate(0 <?= $fmt($barY) ?>)"
                                    data-v="<?= $escape((string) round((float) $value, 2)) ?>">
                                     <rect class="<?= $escape($bar['class']) ?>" x="<?= $fmt($labelW) ?>" y="0"
-                                          width="<?= $fmt($width) ?>" height="<?= $fmt($barH) ?>" rx="2" />
+                                          width="<?= $fmt($width) ?>" height="<?= $fmt($barH) ?>" />
                                     <text class="cmp-value"
                                           x="<?= $fmt($labelW + $width + 6) ?>"
                                           y="<?= $fmt($barH / 2 + 3.1) ?>"
