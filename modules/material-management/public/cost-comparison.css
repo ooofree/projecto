@@ -143,32 +143,32 @@
 }
 
 /* 差额着色（2026-12-23）：正数绿=有节余/利润，负数红=超出清单价/超支。
-   深浅主题各给一套值，避免暗色下低对比度；色号与导出 Excel 的绿/红字一致。 */
-.costcmp-page .is-pos,
-.costcmp-note .is-pos {
-    color: var(--cmp-pos, #0b7a3b);
+   色号与导出 Excel 的绿/红字同源；body.theme-dark 下换成高亮值保住对比度。 */
+:root {
+    --cmp-pos: #0b7a3b;
+    --cmp-neg: #c00000;
 }
 
-.costcmp-page .is-neg,
+body.theme-dark {
+    --cmp-pos: #4ade80;
+    --cmp-neg: #f87171;
+}
+
+.costcmp-num .is-pos,
+.costcmp-metric__value.is-pos,
+.costcmp-note .is-pos {
+    color: var(--cmp-pos);
+}
+
+.costcmp-num .is-neg,
+.costcmp-metric__value.is-neg,
 .costcmp-note .is-neg {
-    color: var(--cmp-neg, #c00000);
+    color: var(--cmp-neg);
 }
 
 .costcmp-num .is-pos,
 .costcmp-num .is-neg {
     font-weight: 650;
-}
-
-@media (prefers-color-scheme: dark) {
-    .costcmp-page .is-pos,
-    .costcmp-note .is-pos {
-        color: var(--cmp-pos-dark, #4ade80);
-    }
-
-    .costcmp-page .is-neg,
-    .costcmp-note .is-neg {
-        color: var(--cmp-neg-dark, #f87171);
-    }
 }
 
 .costcmp-note {

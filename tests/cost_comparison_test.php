@@ -182,6 +182,12 @@ costComparisonCheck(str_contains($html, '测算成本与实际成本'), '页面�
 costComparisonCheck(str_contains($html, '<svg'), '页面应输出柱状图 SVG');
 costComparisonCheck(str_contains($html, '未归集'), '页面应标出未归集');
 costComparisonCheck(str_contains($html, '跨专业 / 未挂清单'), '柱状图应含跨专业柱');
+// 差额着色：装饰 15000 收入 − 10100 测算 = 4900，为正应给绿字 class。
+costComparisonCheck(str_contains($html, 'is-pos'), '差额为正时应输出 is-pos（绿）');
+$negative = $report;
+$negative['disciplines'][0]['priced_income'] = 1000.0;
+$negativeHtml = $render($negative, ['project_id' => 1, 'project_name' => '测试项目']);
+costComparisonCheck(str_contains($negativeHtml, 'is-neg'), '差额为负时应输出 is-neg（红）');
 
 $emptyHtml = $render($empty, ['project_id' => 2, 'project_name' => '空项目']);
 costComparisonCheck(str_contains($emptyHtml, '未接入'), '没有实际记录时页面应显示未接入');
@@ -207,5 +213,24 @@ costComparisonCheck($m2Row[8] === '未组价' && $m2Row[9] === 1500.0, '没有�
 $emptySheets = $service->exportSheets(2, '空项目');
 costComparisonCheck($emptySheets[1]['rows'] === [], '空项目材料表应为空');
 costComparisonCheck($emptySheets[2]['rows'] === [], '空项目柱状图数据应为空');
+
+// 差额着色：导出侧只给差额列加绿/红字，合计行沿用底色但字色跟着方向走。
+costComparisonCheck(($sheets[0]['options']['accentCells']['G7'] ?? null) === 'up', '清单与测算表：装饰差额为正应标绿');
+costComparisonCheck(($sheets[2]['headers'][3] ?? '') === '差额(清单-实际)', '清单与实际表应带差额列');
+$accentCells = $sheets[1]['options']['accentCells'] ?? [];
+costComparisonCheck(in_array('up', $accentCells, true), '材料表应有标绿的正差额');
+costComparisonCheck(!in_array('down', $accentCells, true), '测试数据没有超支，不应出现红字');
+$plainXlsx = tempnam(sys_get_temp_dir(), 'costcmp-xlsx-');
+file_put_contents($plainXlsx, \ProjectO\Export\XlsxWorkbook::build('着色', ['差额'], [[12.5], [-9.0]], [
+    'accentCells' => ['A2' => 'up', 'A3' => 'down'],
+]));
+$zip = new ZipArchive();
+$zip->open($plainXlsx);
+$sheetXml = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+$stylesXml = (string) $zip->getFromName('xl/styles.xml');
+$zip->close();
+@unlink($plainXlsx);
+costComparisonCheck(str_contains($sheetXml, 'r="A2" s="7"') && str_contains($sheetXml, 'r="A3" s="8"'), 'xlsx 正差额走绿字样式、负差额走红字样式');
+costComparisonCheck(str_contains($stylesXml, 'FF0B7A3B') && str_contains($stylesXml, 'FFC00000'), 'xlsx 样式表应有绿/红字体定义');
 
 echo "cost_comparison_test: OK\n";
