@@ -3930,6 +3930,22 @@ a.cockpit-kpi:focus-visible {
 .quote-field { display: flex; flex-direction: column; gap: 5px; }
 .quote-field--wide { grid-column: span 2; }
 
+/* 税率行内实时展示含税价：左侧输入框定宽，右侧跟随计算值 */
+.quote-tax-row { display: flex; align-items: center; gap: 8px; }
+.quote-tax-row > input { flex: 0 1 110px; }
+.quote-tax-preview {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: rgba(127, 127, 127, .12);
+    font-size: .75rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .quote-create-slot[hidden],
 .quote-edit-row[hidden],
 .quote-row[hidden],

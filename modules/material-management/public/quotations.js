@@ -53,32 +53,39 @@
 
     search?.addEventListener('input', apply);
 
-    /* ---- 价格预览 ----
-     * 录入的一律是不含税单价；含税价 = 不含税单价 × (1+税率)，只在这里实时算，不入库。 */
+    /* ---- 含税价实时预览 ----
+     * 录入的一律是不含税单价；含税价 = 不含税单价 × (1+税率)，只在税率输入框右侧实时显示，不入库。 */
     const money = value => value.toLocaleString('zh-CN', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
     });
 
     const updatePricePreview = form => {
-        const hint = form.querySelector('[data-quote-price-preview]');
+        const hint = form.querySelector('[data-quote-tax-preview]');
         if (!hint) return;
         const rawPrice = form.elements.namedItem('purchase_unit_price')?.value ?? '';
         const rawRate = form.elements.namedItem('confirmed_tax_rate')?.value ?? '';
         const price = Number.parseFloat(rawPrice);
         const rate = Number.parseFloat(rawRate);
-        if (!rawPrice || !Number.isFinite(price)) {
+        const currency = form.elements.namedItem('currency_code')?.value ?? '';
+        // 没填税率、填 0、或单价还没填时，无含税价可算：整块隐藏，避免出现 0.00 的误导。
+        if (!rawPrice || !Number.isFinite(price) || !rawRate || !Number.isFinite(rate) || rate <= 0) {
             hint.textContent = '';
+            hint.hidden = true;
             return;
         }
-        const taxed = Number.isFinite(rate) && rate > 0;
-        hint.textContent = taxed
-            ? `不含税 ${money(price)} · 含税 ${money(price * (1 + rate / 100))}（税率 ${rate}%）`
-            : `不含税 ${money(price)} · 含税 —（未填税率）`;
+        hint.textContent = `含税 ${money(price * (1 + rate / 100))}${currency ? ' ' + currency : ''}`;
+        hint.hidden = false;
     };
 
     panel.addEventListener('input', event => {
-        if (!event.target.closest('[name="purchase_unit_price"], [name="confirmed_tax_rate"]')) return;
+        if (!event.target.closest('[name="purchase_unit_price"], [name="confirmed_tax_rate"], [name="currency_code"]')) return;
+        const form = event.target.closest('form');
+        if (form) updatePricePreview(form);
+    });
+
+    panel.addEventListener('change', event => {
+        if (!event.target.closest('[name="currency_code"]')) return;
         const form = event.target.closest('form');
         if (form) updatePricePreview(form);
     });

@@ -76,9 +76,9 @@ $quoteCount = count($quotations);
                 <?php endforeach; ?>
             </select>
         </label>
-        <label class="quote-field">报价单价
+        <label class="quote-field">报价单价（不含税）
             <input type="number" name="purchase_unit_price" min="0" step="0.0001" inputmode="decimal" required placeholder="0.00">
-            <span class="muted">不填税率＝不含税价；填税率＝含税价</span>
+            <span class="muted">一律填不含税单价；含税价＝本价×(1+税率)，仅展示不入库</span>
         </label>
         <label class="quote-field">币种
             <select name="currency_code" required>
@@ -95,11 +95,13 @@ $quoteCount = count($quotations);
         <label class="quote-field">最小起订量
             <input type="number" name="min_order_quantity" min="0" step="0.0001" inputmode="decimal">
         </label>
-        <label class="quote-field">税率（%）
-            <input type="number" name="confirmed_tax_rate" min="0" max="100" step="0.01" inputmode="decimal" placeholder="如 13">
-            <span class="muted">可留空；填了则按此税率自动算含税价</span>
+        <label class="quote-field quote-field--wide">税率（%）
+            <span class="quote-tax-row">
+                <input type="number" name="confirmed_tax_rate" min="0" max="100" step="0.01" inputmode="decimal" placeholder="如 13">
+                <span class="quote-tax-preview" data-quote-tax-preview aria-live="polite" hidden></span>
+            </span>
+            <span class="muted">可留空；填了即在右侧实时算出含税价</span>
         </label>
-        <p class="quote-field quote-field--wide muted" data-quote-price-preview></p>
     </template>
 
     <div class="toolbar quote-toolbar">
@@ -301,5 +303,5 @@ $quoteCount = count($quotations);
 </section>
 <?php
 $content = ob_get_clean();
-$pageScripts = [['module' => 'material.management', 'file' => 'quotations.js', 'version' => '3']];
+$pageScripts = [['module' => 'material.management', 'file' => 'quotations.js', 'version' => '4']];
 require dirname(__DIR__, 3) . '/views/layout.php';
