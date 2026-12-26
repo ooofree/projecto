@@ -20,6 +20,8 @@ foreach ($detailRows as $row) {
     $compositionRows[] = $row;
 }
 
+$boqItems = is_array($boqItems ?? null) ? $boqItems : [];
+
 // 右栏成本预览先渲染进缓冲：既保证它是同一份 _cost-preview 片段（列表页与详情页口径一致），
 // 也让左栏表格可以复用片段里定义的数量／金额格式化函数。
 ob_start();
@@ -55,6 +57,48 @@ $previewHtml = (string) ob_get_clean();
         <?php endif; ?>
     </div>
 </section>
+
+<div class="cost-boq-panel-wrap">
+    <section class="panel cost-boq-panel">
+        <div class="panel-heading">
+            <div>
+                <h2>关联清单特征</h2>
+                <span class="muted">甲方招标清单里挂在这个父材料下的清单项与项目特征描述。组价按特征核对做法、材料和规格；这里只做对照，不参与任何金额换算。</span>
+            </div>
+            <span class="muted"><?= count($boqItems) ?> 项</span>
+        </div>
+        <?php if ($boqItems === []): ?>
+            <p class="empty-state">这个父材料还没有挂接清单项，所以没有特征可对照。到<a href="?page=tender-list">招标清单</a>把对应清单项挂到「<?= $escape((string) $costing['material_name']) ?>」上，回来就能看到甲方要求。</p>
+        <?php else: ?>
+            <div class="cost-boq-list">
+                <?php foreach ($boqItems as $item): ?>
+                    <?php
+                    $boqDesc = trim((string) ($item['work_desc'] ?? ''));
+                    $boqMeta = array_filter([
+                        (string) ($item['item_code'] ?? ''),
+                        (string) ($item['discipline_name'] ?? ''),
+                        (string) ($item['group_path'] ?? ''),
+                        cost_format_qty((string) ($item['quantity'] ?? '0')) . ' ' . (string) ($item['unit'] ?? ''),
+                    ], static fn (string $part): bool => trim($part) !== '');
+                    ?>
+                    <article class="cost-boq-item">
+                        <div class="cost-boq-head">
+                            <span class="cost-boq-seq">#<?= (int) $item['seq_no'] ?></span>
+                            <strong class="cost-boq-name"><?= $escape((string) $item['item_name']) ?></strong>
+                            <span class="cost-boq-meta"><?= $escape(implode(' · ', $boqMeta)) ?></span>
+                        </div>
+                        <?php /* 特征描述按原文字换行展示：那是甲方口径的做法与规格，不能截断或改写。 */ ?>
+                        <?php if ($boqDesc === ''): ?>
+                            <p class="cost-boq-desc cost-boq-desc-empty">该清单项没有填项目特征描述。</p>
+                        <?php else: ?>
+                            <p class="cost-boq-desc"><span class="cost-boq-tag">特征</span><?= nl2br($escape($boqDesc)) ?></p>
+                        <?php endif; ?>
+                    </article>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </section>
+</div>
 
 <div class="cost-editor-workspace">
     <div class="cost-editor-main">

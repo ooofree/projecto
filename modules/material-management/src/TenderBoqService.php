@@ -388,6 +388,31 @@ final class TenderBoqService
         return $stmt->fetchAll();
     }
 
+    /**
+     * 某个父材料挂接的清单项（组价页对照清单特征用）。
+     *
+     * 清单项自己持有 material_id（不设映射表），一个父材料可能挂多条清单项，
+     * 所以按 material_id 聚合、按清单序号排序，供组价页并列展示特征描述。
+     * 只读：不参与任何金额换算，组价口径不变。
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function itemsByMaterial(int $projectId, int $materialId): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT i.boq_item_id, i.discipline_code, i.group_path, i.seq_no,
+                    i.item_code, i.item_name, i.work_desc, i.unit, i.quantity, i.unit_price,
+                    i.remark, d.discipline_name
+               FROM Tender_Boq_Items i
+               LEFT JOIN Disciplines d ON d.discipline_code = i.discipline_code
+              WHERE i.project_id = :project_id AND i.material_id = :material_id
+              ORDER BY i.seq_no, i.boq_item_id'
+        );
+        $stmt->execute(['project_id' => $projectId, 'material_id' => $materialId]);
+
+        return $stmt->fetchAll();
+    }
+
     /** 单条清单项的完整字段，供编辑弹层回填与一键新建父材料预填。 */
     public function itemDetail(int $projectId, int $boqItemId): ?array
     {

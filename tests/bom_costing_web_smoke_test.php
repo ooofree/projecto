@@ -29,6 +29,9 @@ $db->exec("INSERT INTO ProjectO_Migrations (migration) VALUES ('bom.costing/2026
 $db->exec('CREATE TABLE System_Settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_by INTEGER, updated_at TEXT)');
 $db->exec('CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, project_id INTEGER, entity_type TEXT, entity_id INTEGER, action TEXT, details TEXT)');
 $db->exec('CREATE TABLE Buildings (building_id INTEGER PRIMARY KEY, project_id INTEGER, building_number TEXT, building_name TEXT)');
+// 组价详情要对照甲方清单特征：清单项直接持有父材料（material_id），不设映射表。
+$db->exec('CREATE TABLE Disciplines (discipline_code TEXT PRIMARY KEY, discipline_name TEXT NOT NULL, display_order INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1)');
+$db->exec('CREATE TABLE Tender_Boq_Items (boq_item_id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, unit_project_id INTEGER, discipline_code TEXT, group_path TEXT, seq_no INTEGER NOT NULL, item_code TEXT NOT NULL, code_norm TEXT NOT NULL, item_name TEXT NOT NULL, work_desc TEXT, unit TEXT NOT NULL, quantity NUMERIC NOT NULL, unit_price NUMERIC NOT NULL, remark TEXT, source_row INTEGER, import_batch TEXT, material_id INTEGER, building_id INTEGER, floor_id INTEGER, room_id INTEGER)');
 $db->exec('CREATE TABLE Material_Categories (category_id INTEGER PRIMARY KEY AUTOINCREMENT, category_name TEXT NOT NULL, parent_category_id INTEGER, sort_order INTEGER NOT NULL DEFAULT 0)');
 $db->exec('CREATE TABLE Materials (material_id INTEGER PRIMARY KEY, project_id INTEGER, material_code TEXT, material_name TEXT NOT NULL, unit TEXT NOT NULL, category_id INTEGER, default_quotation_id INTEGER, UNIQUE(project_id, material_code))');
 $db->exec('CREATE TABLE Material_Compositions (composition_id INTEGER PRIMARY KEY, project_id INTEGER, parent_material_id INTEGER, child_material_id INTEGER, quantity NUMERIC NOT NULL, loss_rate NUMERIC NOT NULL DEFAULT 0, UNIQUE(project_id, parent_material_id, child_material_id), UNIQUE(project_id, composition_id))');
@@ -208,6 +211,10 @@ $db->exec("INSERT INTO Materials (material_id, project_id, material_code, materi
     (4, 1, 'DG-002', '灯箱', '个', 1), (5, 1, 'DG-003', '灯布', '个', 1)");
 $db->exec('INSERT INTO Material_Compositions (composition_id, project_id, parent_material_id, child_material_id, quantity) VALUES (1, 1, 1, 2, 3), (2, 1, 4, 5, 1)');
 $db->exec("INSERT INTO bom_costings (costing_id, project_id, parent_material_id, status, calc_status, version) VALUES (1, 1, 1, 'draft', 'complete', 1)");
+// 父材料 1（筒灯）在甲方清单里挂一条清单项，供组价详情页展示项目特征描述。
+$db->exec("INSERT INTO Disciplines (discipline_code, discipline_name, display_order) VALUES ('elec', '电气', 1)");
+$db->exec("INSERT INTO Tender_Boq_Items (boq_item_id, project_id, discipline_code, group_path, seq_no, item_code, code_norm, item_name, work_desc, unit, quantity, unit_price, material_id)
+    VALUES (1, 1, 'elec', '一层/灯具', 12, '030412001001', '030412001001', '普通灯具', '1.名称：嵌入式筒灯' || char(10) || '2.规格：Φ75 9W 4000K', '套', 24, 88.5, 1)");
 $db->exec("INSERT INTO cost_line_results (result_id, costing_id, project_id, composition_id, resource_line_id, quantity, unit_price, currency_code, pricing_unit, manual_price, source_tax_status)
     VALUES (1, 1, 1, 1, NULL, 3, 12.5, 'CNY', '个', 12.5, 'taxable')");
 
@@ -241,6 +248,19 @@ $db->exec("INSERT INTO Materials (material_id, project_id, material_code, materi
 $detailHtml = renderPage($db, 'costing-detail', ['costing_id' => 1]);
 if (!str_contains($detailHtml, '成本预览') || !str_contains($detailHtml, '成本项小计占比')) {
     throw new RuntimeException('组价详情页缺少成本预览区块。');
+}
+// 甲方清单特征要能看到：父材料挂接的清单项与项目特征描述（对照组价的依据）。
+foreach (['关联清单特征', '普通灯具', '030412001001', '嵌入式筒灯', 'Φ75 9W 4000K'] as $needle) {
+    if (!str_contains($detailHtml, $needle)) {
+        throw new RuntimeException("组价详情页缺少关联清单特征「{$needle}」。");
+    }
+}
+// 材料名走页内吸顶（.page-heading），不再塞进全局顶栏。
+if (str_contains($detailHtml, 'topbar-context')) {
+    throw new RuntimeException('材料名不应再挂到全局顶栏上。');
+}
+if (!preg_match('/<section class="page-heading">.*?<h1>/s', $detailHtml)) {
+    throw new RuntimeException('组价详情页缺少页内标题（材料名吸顶靠它）。');
 }
 foreach (['data-combo', 'data-combo-input', 'name="child_material_id"'] as $needle) {
     if (!str_contains($detailHtml, $needle)) {

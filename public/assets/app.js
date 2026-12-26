@@ -2953,3 +2953,53 @@ for (const search of document.querySelectorAll('[data-list-search]')) {
     window.addEventListener('load', restore, { once: true });
     window.setTimeout(restore, 200);
 })();
+
+/* 吸顶：整块顶栏（品牌行 + 第二行的页面导航）在上，页面标题吸在它下沿。
+   顶栏高度随断点、语言、按钮换行和“这一页有没有二级导航”变化，标题高度也随内容变，
+   CSS 算不出来，这里实测后写进 --sticky-topbar-h / --sticky-head-h；标题吸住后加
+   .is-stuck 画分隔线。窄屏标题不吸顶（样式里已 static），标题高度按 0 记。
+   只做视觉定位：不改路由、不改滚动恢复（上面的 scroll restoration 依然生效）。 */
+(() => {
+    const root = document.documentElement;
+    const topbar = document.querySelector(".topbar");
+    // 有些页（如项目空间）没有标准页头，只有自己的面板：顶栏高度仍然要量，
+    // 否则侧栏、吸顶工具条会按单行 58px 猜，和真实高度差 1px 起步。
+    const heading = document.querySelector(".container > .page-heading");
+
+    const narrow = window.matchMedia("(max-width: 700px)");
+    let stickTop = 0;
+    const measure = () => {
+        const barH = topbar ? Math.round(topbar.getBoundingClientRect().height) : 0;
+        const headH = !heading || narrow.matches ? 0 : Math.round(heading.getBoundingClientRect().height);
+        root.style.setProperty("--sticky-topbar-h", barH + "px");
+        root.style.setProperty("--sticky-head-h", headH + "px");
+        stickTop = barH;
+    };
+
+    let ticking = false;
+    const sync = () => {
+        ticking = false;
+        if (!heading) return;
+        heading.classList.toggle("is-stuck", stickTop > 0 && heading.getBoundingClientRect().top <= stickTop + 1);
+    };
+    const schedule = () => {
+        if (ticking) return;
+        ticking = true;
+        window.requestAnimationFrame(sync);
+    };
+    const remeasure = () => {
+        measure();
+        sync();
+    };
+
+    remeasure();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", remeasure);
+    window.addEventListener("load", remeasure, { once: true });
+    if (narrow.addEventListener) narrow.addEventListener("change", remeasure);
+    if (window.ResizeObserver) {
+        const observer = new ResizeObserver(remeasure);
+        if (topbar) observer.observe(topbar);
+        if (heading) observer.observe(heading);
+    }
+})();

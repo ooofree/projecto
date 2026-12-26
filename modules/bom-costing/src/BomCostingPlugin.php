@@ -6,6 +6,7 @@ namespace ProjectO\Modules\BomCosting;
 use ProjectO\HttpException;
 use ProjectO\Contracts\LaborPriceCatalog;
 use ProjectO\Modules\MaterialManagement\MaterialCatalogService;
+use ProjectO\Modules\MaterialManagement\TenderBoqService;
 use ProjectO\Plugin\PluginContext;
 use ProjectO\Plugin\PluginInterface;
 use ProjectO\Plugin\PluginResponse;
@@ -26,6 +27,8 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
     private SharedCostBaselineService $baselines;
     private PriceResolver $prices;
     private LaborPricingCatalogService $laborPricing;
+    /** 清单项只读查询：组价页展示父材料挂接的清单特征描述，复用材料模块的服务，不自建查询。 */
+    private TenderBoqService $boq;
 
     public function __construct(private readonly PluginContext $context)
     {
@@ -37,6 +40,7 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
         $this->costPrices = new CostPriceService($context->db);
         $this->baselines = new SharedCostBaselineService($context->db);
         $this->laborPricing = new LaborPricingCatalogService($context->db, $this->catalog, $this->prices);
+        $this->boq = new TenderBoqService($context->db);
     }
 
     public function publishedService(string $contract): object
@@ -153,6 +157,8 @@ final class BomCostingPlugin implements PluginInterface, ServicePublisher, Sideb
             'auxiliaries' => $this->auxiliaryCatalog(),
             'materials' => $this->projectMaterials($projectId),
             'compositionCandidates' => $this->compositionCandidates($projectId, $costing),
+            // 甲方清单特征：只读对照，一个父材料可能挂多条清单项，按清单序号排列。
+            'boqItems' => $this->boq->itemsByMaterial($projectId, (int) $costing['parent_material_id']),
             'canEdit' => Support::hasPermission($this->context->db, 'edit_costings'),
             // 改数量即时重算右栏：模块自带脚本，经 ?page=module-asset 输出（CSP 禁内联）。
             'pageScripts' => [['module' => 'bom.costing', 'file' => 'costing-preview.js', 'version' => '1']],

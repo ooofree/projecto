@@ -1940,6 +1940,18 @@ materialTestCheck(
         && (int) $boqRow['floor_id'] === $floorId,
     'A BOQ item must keep its parent material and derive the building from the floor.'
 );
+// 组价页按父材料取清单特征：返回挂在该材料上的清单项，别的材料的不串。
+$linkedItems = $boqService->itemsByMaterial(1, $m2MaterialId);
+materialTestCheck(
+    count($linkedItems) === 1
+        && (int) $linkedItems[0]['boq_item_id'] === $boqMatchedId
+        && (string) $linkedItems[0]['item_name'] === '地毯楼地面',
+    'itemsByMaterial must return only the BOQ items bound to that parent material.'
+);
+materialTestCheck(
+    $boqService->itemsByMaterial(1, $m2MaterialId + 100000) === [],
+    'itemsByMaterial must return an empty list for a material with no BOQ item.'
+);
 $mismatchId = (int) $boqService->saveItem(1, [
     'discipline_code' => 'decor',
     'seq_no' => '2',

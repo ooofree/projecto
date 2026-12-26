@@ -178,6 +178,27 @@ layoutGrant($db, ['view_projects', 'view_project_spaces', 'view_materials', 'vie
 // Render on a shared-catalogue page: the sidebar is identical on every
 // project page, and brands needs no material business tables in this schema.
 $groupedHtml = layoutRender($db, 'brands', $session);
+// 模块导航整体搬进顶栏后，同一批 ?page= 链接最早就出现在文档顶部的顶栏里；
+// 下面要量的是侧栏内部的条目归属与顺序，所以先把侧栏整块切出来再比位置。
+$sidebarHtml = $groupedHtml;
+$sidebarMatch = [];
+if (preg_match('~<aside class="app-sidebar".*?</aside>~s', $groupedHtml, $sidebarMatch) === 1) {
+    $sidebarHtml = $sidebarMatch[0];
+}
+$headerMatch = [];
+preg_match('~<header class="topbar">.*?</header>~s', $groupedHtml, $headerMatch);
+$headerHtml = $headerMatch[0] ?? '';
+$navInHeader = strpos($headerHtml, '<nav class="module-nav"');
+layoutCheck(
+    $headerHtml !== ''
+        && substr_count($headerHtml, '<div class="topbar-main">') === 1
+        && substr_count($headerHtml, '<nav class="module-nav"') === 1
+        && $navInHeader !== false
+        && $navInHeader > strpos($headerHtml, 'class="brand"')
+        && $navInHeader < strpos($headerHtml, '<div class="account">')
+        && !str_contains((string) preg_replace('~<header class="topbar">.*?</header>~s', '', $groupedHtml), '<nav class="module-nav"'),
+    'Page module navigation must sit inline in the single-row top bar (after the brand, before the account), not on a second row.'
+);
 $areaMarkers = [
     '项目管理' => '<p class="sidebar-label">项目管理</p>',
     '材料管理' => '<p class="sidebar-label">材料管理</p>',
@@ -191,7 +212,7 @@ $areaMarkers = [
 ];
 $areaPositions = [];
 foreach ($areaMarkers as $areaName => $marker) {
-    $position = strpos($groupedHtml, $marker);
+    $position = strpos($sidebarHtml, $marker);
     layoutCheck($position !== false, 'Missing sidebar area: ' . $areaName);
     $areaPositions[$areaName] = $position;
 }
@@ -206,17 +227,17 @@ layoutCheck(
         && $areaPositions['施工管理'] < $areaPositions['基础设置'],
     'Sidebar areas must follow the agreed order with material measurement, rollups, and actual costs separated from BOM.'
 );
-$tenderPosition = strpos($groupedHtml, '?page=tender-list"');
-$supplierMaterialPosition = strpos($groupedHtml, '?page=supplier-materials"');
-$demandPosition = strpos($groupedHtml, '?page=demand-summary"');
-$materialCostPosition = strpos($groupedHtml, '?page=material-cost-summary"');
-$estimatePosition = strpos($groupedHtml, '?page=estimates"');
-$bomPosition = strpos($groupedHtml, '?page=costings"');
-$actualCostsPosition = strpos($groupedHtml, '?page=actual-costs"');
-$laborActualsPosition = strpos($groupedHtml, '?page=labor-actuals"');
-$auxiliaryPosition = strpos($groupedHtml, '?page=auxiliary-materials"');
-$closeoutPosition = strpos($groupedHtml, '?page=closeouts"');
-$docSettingsPosition = strpos($groupedHtml, '?page=document-settings"');
+$tenderPosition = strpos($sidebarHtml, '?page=tender-list"');
+$supplierMaterialPosition = strpos($sidebarHtml, '?page=supplier-materials"');
+$demandPosition = strpos($sidebarHtml, '?page=demand-summary"');
+$materialCostPosition = strpos($sidebarHtml, '?page=material-cost-summary"');
+$estimatePosition = strpos($sidebarHtml, '?page=estimates"');
+$bomPosition = strpos($sidebarHtml, '?page=costings"');
+$actualCostsPosition = strpos($sidebarHtml, '?page=actual-costs"');
+$laborActualsPosition = strpos($sidebarHtml, '?page=labor-actuals"');
+$auxiliaryPosition = strpos($sidebarHtml, '?page=auxiliary-materials"');
+$closeoutPosition = strpos($sidebarHtml, '?page=closeouts"');
+$docSettingsPosition = strpos($sidebarHtml, '?page=document-settings"');
 layoutCheck(
     $tenderPosition !== false
         && $tenderPosition > $areaPositions['项目管理'] && $tenderPosition < $areaPositions['材料管理']

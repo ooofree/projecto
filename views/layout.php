@@ -142,6 +142,22 @@ if ($layoutCrumb === '') {
 }
 $accountName = trim((string) ($displayName ?? '')) !== '' ? trim((string) $displayName) : $username;
 $avatarMark = mb_strtoupper(mb_substr($accountName !== '' ? $accountName : $platformName, 0, 1, 'UTF-8'), 'UTF-8');
+/*
+ * 页内模块导航统一上提到顶栏第二行。
+ *
+ * 各业务视图仍然照旧在自己的内容里 require module_nav.php（分页、以及“哪些页有
+ * 二级导航”这件事仍归模块自己管），这里只在出页面时把它整块搬到 <header> 里，
+ * 于是全站只有一处搬迁逻辑，视图不用改，也不会出现有的页搬了有的没搬。
+ * 抽出来之后内容流里不再有这条导航，页面标题就能直接吸在顶栏下沿。
+ */
+$topbarNav = '';
+$contentHtml = is_string($content ?? null) ? (string) $content : '';
+if ($username !== '' && $contentHtml !== '') {
+    if (preg_match('~<nav class="module-nav".*?</nav>~s', $contentHtml, $layoutNavMatch) === 1) {
+        $topbarNav = $layoutNavMatch[0];
+        $contentHtml = str_replace($layoutNavMatch[0], '', $contentHtml);
+    }
+}
 ?>
 <!doctype html>
 <html lang="zh-CN">
@@ -156,6 +172,7 @@ $avatarMark = mb_strtoupper(mb_substr($accountName !== '' ? $accountName : $plat
 </head>
 <body class="theme-<?= $escape($layoutTheme) ?><?= $username === '' ? ' is-anonymous' : '' ?>">
 <header class="topbar">
+    <div class="topbar-main">
     <?php if ($username !== ''): ?>
         <button class="topbar-menu" type="button" data-sidebar-toggle aria-controls="app-sidebar" aria-expanded="false" aria-label="展开或收起导航">☰</button>
     <?php endif; ?>
@@ -210,6 +227,9 @@ $avatarMark = mb_strtoupper(mb_substr($accountName !== '' ? $accountName : $plat
                 <span class="project-switch-caret" aria-hidden="true">⌄</span>
             </a>
         <?php endif; ?>
+        <?php if ($topbarNav !== ''): ?>
+            <?= $topbarNav ?>
+        <?php endif; ?>
         <div class="account">
             <form method="post" action="" class="topbar-theme-form">
                 <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
@@ -227,6 +247,7 @@ $avatarMark = mb_strtoupper(mb_substr($accountName !== '' ? $accountName : $plat
             </form>
         </div>
     <?php endif; ?>
+    </div>
 </header>
 <?php if ($username !== ''): ?>
 <div class="app-shell">
@@ -274,7 +295,7 @@ $avatarMark = mb_strtoupper(mb_substr($accountName !== '' ? $accountName : $plat
                 <?= $escape($flash['message'] ?? '') ?>
             </div>
         <?php endif; ?>
-        <?= $content ?>
+        <?= $contentHtml ?>
     </main>
 </div>
 <?php else: ?>
@@ -284,7 +305,7 @@ $avatarMark = mb_strtoupper(mb_substr($accountName !== '' ? $accountName : $plat
             <?= $escape($flash['message'] ?? '') ?>
         </div>
     <?php endif; ?>
-    <?= $content ?>
+    <?= $contentHtml ?>
 </main>
 <?php endif; ?>
 <script src="<?= $escape($assetVersion('assets/app.js')) ?>" defer></script>
