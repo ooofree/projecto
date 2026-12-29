@@ -15,6 +15,7 @@
         "test": [
             "php tests/auth_service_test.php",
             "php tests/project_foundation_plugin_test.php",
+            "php tests/project_directory_catalog_test.php",
             "php tests/project_service_test.php",
             "php tests/project_space_service_test.php",
             "php tests/document_management_test.php",
@@ -33,6 +34,8 @@
             "php tests/closeout_management_test.php",
             "php tests/closeout_locations_test.php",
             "php tests/closeout_management_web_smoke_test.php",
+            "php tests/reimbursement_test.php",
+            "php tests/reimbursement_web_test.php",
             "php tests/login_page_smoke_test.php",
             "php tests/projects_page_smoke_test.php",
             "php tests/projects_progress_smoke_test.php",
@@ -48,7 +51,8 @@
             "ProjectO\\Modules\\LaborCrew\\": "modules/labor-crew/src/",
             "ProjectO\\Modules\\LaborActuals\\": "modules/labor-actuals/src/",
             "ProjectO\\Modules\\BomCosting\\": "modules/bom-costing/src/",
-            "ProjectO\\Modules\\CloseoutManagement\\": "modules/closeout-management/src/"
+            "ProjectO\\Modules\\CloseoutManagement\\": "modules/closeout-management/src/",
+            "ProjectO\\Modules\\FinanceReimbursement\\": "modules/finance-reimbursement/src/"
         }
     }
 }

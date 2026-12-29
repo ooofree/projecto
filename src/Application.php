@@ -463,8 +463,14 @@ final class Application
         // image: a year of freshness is safe, and "immutable" stops the browser
         // from revalidating on every reload. A replaced photo gets a brand-new
         // URL, which the freshly rendered page carries, so only the changed
-        // image is ever fetched again.
-        header('Cache-Control: private, max-age=31536000, immutable');
+        // image is ever fetched again. Sensitive attachments (e.g. receipts) may
+        // supply a stricter policy such as "no-cache" so a deleted or revoked
+        // image is revalidated before the browser reuses it.
+        $cacheControl = $data['cache_control'] ?? null;
+        if (!is_string($cacheControl) || preg_match('/^[A-Za-z0-9=,. *-]+$/', $cacheControl) !== 1) {
+            $cacheControl = 'private, max-age=31536000, immutable';
+        }
+        header('Cache-Control: ' . $cacheControl);
         $etag = $data['etag'] ?? null;
         if (is_string($etag) && preg_match('/^"[A-Za-z0-9._-]+"$/', $etag) === 1) {
             // A validator for the cases where the browser does revalidate
@@ -556,7 +562,7 @@ final class Application
      */
     private function themeReturnTarget(string $return): string
     {
-        if (preg_match('/^\?page=[a-z0-9-]{1,40}(?:&section=[a-z0-9-]{1,20})?$/', $return) === 1) {
+        if (preg_match('/^\?page=[a-z0-9-]{1,40}(?:&(?:section=[a-z0-9-]{1,20}|record_id=[1-9][0-9]{0,9}))?$/', $return) === 1) {
             return $return;
         }
 

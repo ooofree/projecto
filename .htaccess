@@ -1,0 +1,29 @@
+# Project O — deny direct web access to repository-private files.
+#
+# Apache serves /var/www/html as DocumentRoot, so /o/ is reachable directly even
+# though the real application entry point is /o/public/index.php. Without this
+# file the repository root's .env, .git, storage/, SQL backups and any leftover
+# debug scripts would be downloadable. Deny those paths at the directory level;
+# the public/ subdirectory keeps serving the application normally.
+Options -Indexes
+
+# All dotfiles at the root (including .env, .env.example, .gitignore, .kilo).
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+# Local database snapshots and any other root-level SQL dumps.
+<FilesMatch "\.sql$">
+    Require all denied
+</FilesMatch>
+
+# Defensive guard for temporary scripts created during local verification.
+<FilesMatch "^(tmp_.*|\.tmp_.*)$">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # Git metadata and runtime storage are never public.
+    RewriteRule ^(?:\.git|storage)(?:/|$) - [F,L]
+</IfModule>

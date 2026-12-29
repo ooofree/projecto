@@ -9,7 +9,8 @@
         "platform.core"
     ],
     "provides": [
-        "ProjectO\\Contracts\\ProjectSpaceCatalog"
+        "ProjectO\\Contracts\\ProjectSpaceCatalog",
+        "ProjectO\\Contracts\\ProjectDirectoryCatalog"
     ],
     "routes": {
         "GET projects": "index",

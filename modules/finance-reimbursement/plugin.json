@@ -1,0 +1,44 @@
+{
+    "id": "finance.reimbursement",
+    "name": "个人报销台账",
+    "version": "0.1.0",
+    "class": "ProjectO\\Modules\\FinanceReimbursement\\FinanceReimbursementPlugin",
+    "enabled": true,
+    "requires": [
+        "platform.core",
+        "project.foundation"
+    ],
+    "uses": [
+        "ProjectO\\Contracts\\ProjectDirectoryCatalog"
+    ],
+    "routes": {
+        "GET reimbursements": "index",
+        "GET reimbursement-detail": "detail",
+        "GET reimbursement-receipt": "receipt",
+        "POST reimbursement.save": "save",
+        "POST reimbursement.delete": "delete",
+        "POST reimbursement.reimburse": "reimburse",
+        "POST reimbursement.reopen": "reopen",
+        "POST reimbursement.receipt.upload": "receipt.upload",
+        "POST reimbursement.receipt.delete": "receipt.delete",
+        "POST reimbursement.export": "export"
+    },
+    "assets": [
+        "reimbursement.css"
+    ],
+    "migrations": [
+        "database/migrations"
+    ],
+    "permissions": [
+        {
+            "name": "view_own_reimbursements",
+            "display_name": "查看我的报销",
+            "description": "查看本人的报销列表、详情、收据图片，并导出本人报销记录"
+        },
+        {
+            "name": "manage_own_reimbursements",
+            "display_name": "登记我的报销",
+            "description": "登记、修改、删除本人的待报销记录；标记已报销、恢复待报销；上传与删除本人收据图片"
+        }
+    ]
+}

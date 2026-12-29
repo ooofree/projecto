@@ -1,0 +1,717 @@
+/* 我的报销 — 模块样式（finance.reimbursement / reimbursement.css）
+   仅使用 public/assets/app.css 的设计 token（--surface-* / --border-* / --text-* /
+   --status-* / --brand-* / --danger / --shadow 等），不写死主题颜色，因此浅色与深色
+   主题共用同一套规则；全部选择器以 .reimb- 命名空间限定，不覆盖全局 .button / table 等。 */
+
+/* == 页头与操作 ============================================================ */
+.reimb-heading-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.reimb-export-form {
+    display: flex;
+    align-items: center;
+    margin: 0;
+}
+
+.reimb-scope-note {
+    max-width: 110ch;
+    margin: -8px 0 14px;
+    font-size: .75rem;
+    line-height: 1.65;
+}
+
+/* == 指标卡：按币种多行 =================================================== */
+.reimb-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.reimb-stat-values {
+    display: grid;
+    gap: 2px;
+    margin: 3px 0 1px;
+    font-size: 1.0625rem;
+    line-height: 1.3;
+}
+
+.reimb-stat-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 5px;
+}
+
+.reimb-stat-amount {
+    font-variant-numeric: tabular-nums;
+    font-weight: 720;
+    letter-spacing: -.02em;
+}
+
+.reimb-stat-empty {
+    color: var(--text-tertiary);
+}
+
+.reimb-currency {
+    color: var(--text-tertiary);
+    font-size: .6875rem;
+    font-weight: 600;
+    letter-spacing: .02em;
+    white-space: nowrap;
+}
+
+/* == 状态页签 ============================================================== */
+.reimb-tabs-bar {
+    gap: 10px;
+    padding: 10px 14px;
+}
+
+.reimb-tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 3px;
+    background: var(--surface-2);
+    border-radius: 8px;
+}
+
+.reimb-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    color: var(--text-tertiary);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    font-size: .75rem;
+    font-weight: 600;
+    line-height: 1.4;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color .14s ease, color .14s ease, border-color .14s ease;
+}
+
+.reimb-tab:hover {
+    color: var(--text-primary);
+    background: var(--surface-1);
+}
+
+.reimb-tab.is-active,
+.reimb-tab[aria-current="page"] {
+    color: var(--text-primary);
+    background: var(--surface-0);
+    border-color: var(--border-subtle);
+    box-shadow: var(--shadow);
+    font-weight: 700;
+}
+
+.reimb-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    padding: 0 5px;
+    color: var(--text-tertiary);
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    font-size: .6875rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.6;
+}
+
+.reimb-tab[aria-current="page"] .reimb-tab-count {
+    color: var(--accent-text);
+    background: var(--brand-soft);
+    border-color: var(--brand-border-soft);
+}
+
+.reimb-toolbar-count {
+    margin-left: auto;
+}
+
+/* == 筛选表单 ============================================================== */
+.reimb-filter-form {
+    align-items: flex-end;
+    gap: 10px 12px;
+}
+
+.reimb-filter-form label {
+    flex: 1 1 150px;
+    min-width: 0;
+    max-width: 220px;
+}
+
+.reimb-filter-form label.reimb-filter-keyword {
+    flex: 2 1 220px;
+    max-width: 340px;
+}
+
+.reimb-filter-form input,
+.reimb-filter-form select {
+    width: 100%;
+}
+
+.reimb-filter-form .button {
+    flex: 0 0 auto;
+}
+
+/* == 登记 / 编辑表单操作区 ================================================= */
+.reimb-create-panel {
+    scroll-margin-top: calc(var(--header-h, var(--topbar-h)) + 16px);
+}
+
+.reimb-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+}
+
+.reimb-project-locked,
+.reimb-action-hint {
+    margin: 0;
+    font-size: .75rem;
+    line-height: 1.6;
+}
+
+/* == 流水表 ================================================================ */
+.reimb-table-wrap .reimb-table {
+    min-width: 840px;
+}
+
+.reimb-table th {
+    white-space: nowrap;
+}
+
+.reimb-col-date,
+.reimb-col-receipts,
+.reimb-col-status,
+.reimb-col-actions {
+    white-space: nowrap;
+}
+
+.reimb-col-receipts {
+    font-variant-numeric: tabular-nums;
+}
+
+.reimb-col-main {
+    min-width: 220px;
+}
+
+.reimb-purpose {
+    max-width: 46ch;
+    overflow-wrap: anywhere;
+}
+
+.reimb-record-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin-top: 4px;
+    color: var(--text-tertiary);
+    font-size: .75rem;
+}
+
+.reimb-category {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    color: var(--text-secondary);
+    background: var(--surface-2);
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    font-size: .6875rem;
+    font-weight: 650;
+    line-height: 1.6;
+    white-space: nowrap;
+}
+
+.reimb-meta-sep {
+    color: var(--text-tertiary);
+}
+
+.reimb-merchant {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.reimb-col-project {
+    max-width: 220px;
+    overflow-wrap: anywhere;
+}
+
+.reimb-table th.reimb-col-amount,
+.reimb-col-amount {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.reimb-col-amount .reimb-currency {
+    margin-left: 4px;
+}
+
+.reimb-amount {
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+    font-weight: 650;
+    letter-spacing: .01em;
+}
+
+.reimb-row-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--accent-text);
+    font-size: .75rem;
+    font-weight: 650;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.reimb-row-link:hover {
+    text-decoration: underline;
+}
+
+/* == 空态、分页与筛选合计 ================================================= */
+.reimb-empty {
+    padding: 18px 16px 20px;
+    background: var(--surface-1);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+    margin-top: 14px;
+}
+
+.reimb-empty .empty-state {
+    padding: 4px 10px 12px;
+    line-height: 1.65;
+}
+
+.reimb-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+}
+
+.reimb-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 12px 0 14px;
+}
+
+.reimb-page-info {
+    color: var(--text-tertiary);
+    font-size: .75rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.reimb-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 12px;
+    padding: 12px 0 14px;
+    border-top: 1px solid var(--border-subtle);
+    font-size: .75rem;
+}
+
+.reimb-summary-label {
+    color: var(--text-secondary);
+    font-weight: 700;
+}
+
+.reimb-summary-count {
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.reimb-summary-values {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+}
+
+.reimb-summary-line {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+}
+
+.reimb-summary-note {
+    flex: 1 1 100%;
+    color: var(--text-tertiary);
+    font-size: .6875rem;
+    line-height: 1.6;
+}
+
+/* == 详情页：头部、信息网格 =============================================== */
+.reimb-detail-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px 20px;
+}
+
+.reimb-detail-headline {
+    flex: 1 1 360px;
+    min-width: 0;
+}
+
+.reimb-detail-title {
+    margin: 2px 0 8px;
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: -.01em;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.reimb-detail-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.reimb-detail-total {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 5px 7px;
+    flex: 0 1 auto;
+}
+
+.reimb-detail-amount {
+    color: var(--text-primary);
+    font-size: 1.375rem;
+    font-weight: 720;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.03em;
+    white-space: nowrap;
+}
+
+.reimb-detail-date {
+    flex: 1 1 100%;
+    color: var(--text-tertiary);
+    font-size: .6875rem;
+    text-align: right;
+}
+
+.reimb-info {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1px;
+    margin: 16px 0 0;
+    padding: 0;
+    background: var(--border-subtle);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+
+.reimb-info-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 10px 12px;
+    background: var(--surface-0);
+}
+
+.reimb-info dt {
+    color: var(--text-tertiary);
+    font-size: .6875rem;
+}
+
+.reimb-info dd {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: .8125rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.reimb-info-long {
+    white-space: pre-wrap;
+}
+
+.reimb-info-full {
+    grid-column: 1 / -1;
+}
+
+/* == 详情页：编辑与状态操作 =============================================== */
+.reimb-edit-tools {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--border-subtle);
+}
+
+.reimb-edit-form {
+    padding-top: 12px;
+}
+
+.reimb-delete-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--border-subtle);
+}
+
+.reimb-delete-copy {
+    flex: 1 1 320px;
+    min-width: 0;
+}
+
+.reimb-delete-copy p {
+    margin: 0;
+}
+
+.reimb-danger-title {
+    color: var(--status-danger-text);
+    font-size: .8125rem;
+    font-weight: 700;
+}
+
+.reimb-delete-copy .muted {
+    margin-top: 3px;
+    font-size: .75rem;
+    line-height: 1.55;
+}
+
+.reimb-reopen-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+}
+
+.reimb-reopen-form .muted {
+    font-size: .75rem;
+    line-height: 1.55;
+}
+
+.reimb-not-found {
+    margin-bottom: 14px;
+}
+
+/* == 收据凭证网格与上传 =================================================== */
+.reimb-receipt-total {
+    white-space: nowrap;
+}
+
+.reimb-receipt-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.reimb-receipt-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 8px;
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+}
+
+.reimb-receipt-thumb {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    color: var(--text-tertiary);
+    background: var(--surface-2);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    font-size: .6875rem;
+    text-decoration: none;
+}
+
+.reimb-receipt-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.reimb-receipt-thumb.is-unavailable {
+    border-style: dashed;
+}
+
+.reimb-receipt-name {
+    color: var(--text-primary);
+    font-size: .75rem;
+    font-weight: 600;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+}
+
+.reimb-receipt-card a.reimb-receipt-name:hover {
+    color: var(--accent-text);
+    text-decoration: underline;
+}
+
+.reimb-receipt-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 6px;
+    color: var(--text-tertiary);
+    font-size: .6875rem;
+    line-height: 1.5;
+}
+
+.reimb-receipt-delete {
+    margin: 0;
+}
+
+.reimb-receipt-delete .button {
+    min-height: 24px;
+    padding-left: 0;
+    font-size: .6875rem;
+}
+
+.reimb-upload-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px 12px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--border-subtle);
+}
+
+.reimb-upload-field {
+    flex: 1 1 280px;
+    min-width: 0;
+}
+
+.reimb-upload-field input {
+    width: 100%;
+    min-height: var(--control-h);
+    padding: 7px 9px;
+}
+
+.reimb-upload-form .button {
+    flex: 0 0 auto;
+}
+
+.reimb-upload-hint {
+    flex: 1 1 100%;
+    margin: 0;
+    font-size: .6875rem;
+    line-height: 1.6;
+}
+
+.reimb-upload-limit {
+    margin-top: 14px;
+    margin-bottom: 0;
+}
+
+/* == 响应式：移动端折列 =================================================== */
+@media (max-width: 900px) {
+    .reimb-info {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 760px) {
+    .reimb-stats {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .reimb-heading-actions {
+        width: 100%;
+    }
+
+    .reimb-heading-actions > * {
+        flex: 1 1 auto;
+    }
+
+    .reimb-export-form {
+        flex: 1 1 160px;
+    }
+
+    .reimb-export-form .button {
+        width: 100%;
+    }
+
+    .reimb-detail-total {
+        flex-basis: 100%;
+        justify-content: flex-start;
+    }
+
+    .reimb-detail-date {
+        text-align: left;
+    }
+}
+
+@media (max-width: 640px) {
+    .reimb-filter-form {
+        align-items: stretch;
+    }
+
+    .reimb-filter-form label,
+    .reimb-filter-form label.reimb-filter-keyword {
+        flex: 1 1 100%;
+        max-width: none;
+    }
+
+    .reimb-filter-form .button {
+        flex: 1 1 auto;
+    }
+
+    .reimb-info {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .reimb-delete-form {
+        align-items: stretch;
+    }
+
+    .reimb-delete-form .button {
+        width: 100%;
+    }
+
+    .reimb-pagination {
+        justify-content: center;
+    }
+
+    .reimb-pagination .button {
+        flex: 1 1 120px;
+    }
+
+    .reimb-receipt-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .reimb-detail-title {
+        font-size: 1rem;
+    }
+
+    .reimb-detail-amount {
+        font-size: 1.2rem;
+    }
+}

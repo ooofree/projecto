@@ -69,10 +69,21 @@ if (
 ) {
     $layoutThemeReturn .= '&section=' . $_GET['section'];
 }
+if (
+    $layoutPage === 'reimbursement-detail'
+    && isset($_GET['record_id'])
+    && is_string($_GET['record_id'])
+    && preg_match('/^[1-9][0-9]{0,9}$/', $_GET['record_id']) === 1
+) {
+    $layoutThemeReturn .= '&record_id=' . (int) $_GET['record_id'];
+}
 // Project-level groups render whenever a valid current project exists in the
 // session — including the home page, whose cards enter that project. Without
 // a current project (or on anonymous pages) only the platform bucket shows.
 $layoutProjectScoped = $layoutProject !== null;
+// Personal pages are not project business, so their group stays visible even
+// when the viewer has no current project (settings is the other global group).
+$sidebarGlobalGroups = ['settings' => true, 'personal' => true];
 $projectStatusLabels = [
     'planning' => '计划中',
     'ongoing' => '进行中',
@@ -94,6 +105,7 @@ $sidebarGroups = [
     'bom' => 'BOM 与成本管理',
     'estimates' => '材料测算与汇总',
     'actuals' => '实际成本',
+    'personal' => '个人事务',
     'collab' => '工程协同',
     'construction' => '施工管理',
     'settings' => '基础设置',
@@ -106,6 +118,7 @@ $sidebarAliases = [
     'closeout-item' => 'closeouts',
     'labor-crew-share' => 'labor-crews',
     'labor-crew-share-image' => 'labor-crews',
+    'reimbursement-detail' => 'reimbursements',
 ];
 $sidebarActivePage = $sidebarAliases[$layoutPage] ?? $layoutPage;
 // 基础设置 carries the core admin entry next to plugin-declared settings
@@ -120,7 +133,7 @@ usort($sidebarMenuItems, static function (array $a, array $b): int {
 $groupedSidebar = [];
 foreach ($sidebarMenuItems as $sidebarItem) {
     $group = (string) ($sidebarItem['group'] ?? '');
-    if (!isset($sidebarGroups[$group]) || (!$layoutProjectScoped && $group !== 'settings')) {
+    if (!isset($sidebarGroups[$group]) || (!$layoutProjectScoped && !isset($sidebarGlobalGroups[$group]))) {
         continue;
     }
     $groupedSidebar[$group][] = $sidebarItem;

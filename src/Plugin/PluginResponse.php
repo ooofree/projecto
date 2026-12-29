@@ -43,13 +43,15 @@ final class PluginResponse
         string $filename,
         string $contentType,
         string $body,
-        ?string $etag = null
+        ?string $etag = null,
+        ?string $cacheControl = null
     ): self {
         return new self('inline', [
             'filename' => $filename,
             'content_type' => $contentType,
             'body' => $body,
             'etag' => $etag,
+            'cache_control' => $cacheControl,
         ]);
     }
 

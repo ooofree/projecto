@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace ProjectO\Modules\ProjectFoundation;
 
+use ProjectO\Contracts\ProjectDirectoryCatalog;
 use ProjectO\Contracts\ProjectSpaceCatalog;
 use ProjectO\HttpException;
 use ProjectO\Plugin\PluginContext;
@@ -18,21 +19,27 @@ final class ProjectFoundationPlugin implements PluginInterface, ServicePublisher
 {
     private ProjectService $projects;
     private ProjectSpaceService $spaces;
+    private ProjectDirectoryCatalogService $directory;
 
     public function __construct(private readonly PluginContext $context)
     {
         $this->projects = new ProjectService($context->db);
         $this->spaces = new ProjectSpaceService($context->db);
+        $this->directory = new ProjectDirectoryCatalogService($context->db);
     }
 
-    /** Publish the read-only project space catalogue declared in plugin.json. */
+    /**
+     * Publish the read-only project contracts declared in plugin.json: the space
+     * catalogue for project-scoped records and the project directory for
+     * cross-project personal/reference data that may optionally reference one.
+     */
     public function publishedService(string $contract): object
     {
-        if ($contract !== ProjectSpaceCatalog::class) {
-            throw new HttpException('未找到对应服务契约。', 404);
-        }
-
-        return $this->spaces;
+        return match ($contract) {
+            ProjectSpaceCatalog::class => $this->spaces,
+            ProjectDirectoryCatalog::class => $this->directory,
+            default => throw new HttpException('未找到对应服务契约。', 404),
+        };
     }
 
     public function dispatch(string $handler, array $input): PluginResponse
