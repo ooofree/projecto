@@ -952,9 +952,9 @@ $samplePage = $plugin->dispatch('samples', []);
 $sampleTestHtml = renderMaterialTestView($samplePage);
 materialTestCheck(
     substr_count($sampleTestHtml, '<!doctype html>') === 1
-        && substr_count($sampleTestHtml, '<nav class="module-nav"') === 1
-        && substr_count($sampleTestHtml, '<main class="container">') === 1,
-    'Sample tracking page must render its layout, navigation, and page shell exactly once.'
+        && substr_count($sampleTestHtml, '<main class="container">') === 1
+        && substr_count($sampleTestHtml, '<nav class="module-nav"') === 0,
+    'Sample tracking view must render its page shell exactly once and leave the top-bar navigation to the shell.'
 );
 
 materialTestCheck(
@@ -2721,6 +2721,15 @@ materialTestCheck(
     'Tender page must not expose a content coefficient: unit equality makes quantity identical.'
 );
 
+$navAreas = [
+    'materials' => ['materials', '材料管理'],
+    'quotations' => ['supply', '供应链管理'],
+    'samples' => ['materials', '材料管理'],
+    'tender-list' => ['projects', '项目管理'],
+    'material-cost-summary' => ['estimates', '材料测算与汇总'],
+    'demand-summary' => ['estimates', '材料测算与汇总'],
+    'estimates' => ['estimates', '材料测算与汇总'],
+];
 $_SERVER['REQUEST_METHOD'] = 'GET';
 foreach ([
     'materials' => '材料管理',
@@ -2729,6 +2738,7 @@ foreach ([
     'tender-list' => '招标清单',
     'material-cost-summary' => '材料成本汇总',
     'demand-summary' => '子材料数量汇总',
+    'estimates' => '材料测算明细',
 ] as $page => $heading) {
     $_GET = ['page' => $page];
     http_response_code(200);
@@ -2739,11 +2749,22 @@ foreach ([
         http_response_code() === 200 && str_contains($html, $heading),
         "Application must render the {$page} page data without errors."
     );
+    [$areaKey, $areaLabel] = $navAreas[$page];
+    materialTestCheck(
+        preg_match('/<nav class="module-nav" aria-label="[^"]*" data-nav-group="' . preg_quote($areaKey, '/') . '">/', $html) === 1
+            && str_contains($html, '<span class="module-nav-area">' . $areaLabel . '</span>')
+            && str_contains($html, 'href="?page=' . $page . '" aria-current="page"'),
+        "顶栏导航必须只显示 {$page} 所属业务区（{$areaLabel}）并高亮当前页。"
+    );
     if ($page === 'materials') {
+        $navHtml = [];
+        preg_match('/<nav class="module-nav".*?<\/nav>/s', $html, $navHtml);
         materialTestCheck(
-            str_contains($html, 'href="?page=projects">项目首页</a>')
-                && str_contains($html, 'href="?page=quotations">报价</a>'),
-            'Material pages should link to the project home and all authorized material pages.'
+            isset($navHtml[0])
+                && str_contains($navHtml[0], 'href="?page=samples"')
+                && !str_contains($navHtml[0], 'href="?page=quotations"')
+                && !str_contains($navHtml[0], 'href="?page=estimates"'),
+            'Material catalogue pages must show only their own business area in the top-bar navigation.'
         );
     }
     if ($page === 'materials') {

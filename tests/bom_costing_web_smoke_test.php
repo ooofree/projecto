@@ -119,10 +119,15 @@ foreach ($pages as $page => $heading) {
 $actualCostsHtml = renderPage($db, 'actual-costs');
 $actualCostsNav = [];
 preg_match('/<nav class="module-nav".*?<\/nav>/s', $actualCostsHtml, $actualCostsNav);
-if (!isset($actualCostsNav[0]) || str_contains($actualCostsNav[0], '?page=actual-costs')) {
-    throw new RuntimeException('实际费用页面不得再出现在 BOM 组价模块的页内导航中。');
+if (
+    !isset($actualCostsNav[0])
+    || !str_contains($actualCostsNav[0], '?page=actual-costs" aria-current="page"')
+    || str_contains($actualCostsNav[0], '?page=costings')
+    || str_contains($actualCostsNav[0], '?page=cost-prices')
+) {
+    throw new RuntimeException('实际费用必须独立成一个业务区：顶栏只列实际费用，不得混入 BOM 组价入口。');
 }
-echo "PASS  实际费用与 BOM 页内导航分离\n";
+echo "PASS  实际费用独立于 BOM 顶栏导航\n";
 
 $costPricesHtml = renderPage($db, 'cost-prices');
 if (!str_contains($costPricesHtml, '无需逐项目映射') || str_contains($costPricesHtml, '辅材共享映射')) {

@@ -1,6 +1,5 @@
 <?php
 ob_start();
-require __DIR__ . '/_nav.php';
 
 $statusLabels = ['active' => '生效', 'paused' => '暂停'];
 $catalogTypeLabels = ['processing' => '加工', 'mechanical' => '机械', 'labor' => '人工'];

@@ -1,6 +1,5 @@
 <?php
 ob_start();
-require __DIR__ . '/_nav.php';
 
 /** 专业下拉选项（共享字典，避免手输专业名）。保存/编辑表单用 discipline_code，筛选表单用 discipline。 */
 $renderDisciplineSelect = static function (array $disciplines, ?string $selected, bool $blank = false, string $name = 'discipline_code') use ($escape): string {

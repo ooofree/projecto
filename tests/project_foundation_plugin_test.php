@@ -72,14 +72,13 @@ $renderSpacesPage = static function (bool $archivedView): string {
 $currentSpacesPage = $renderSpacesPage(false);
 $archivedSpacesPage = $renderSpacesPage(true);
 if (
-    !str_contains($currentSpacesPage, 'href="?page=projects">项目首页</a>')
-    || str_contains($currentSpacesPage, 'href="?page=spaces&amp;archived=1" aria-current="page"')
+    !str_contains($currentSpacesPage, 'class="space-tabs view-tabs"')
     || !str_contains($currentSpacesPage, 'href="?page=spaces" aria-current="page"')
-    || !str_contains($archivedSpacesPage, 'href="?page=projects">项目首页</a>')
+    || str_contains($currentSpacesPage, 'href="?page=spaces&amp;archived=1" aria-current="page"')
     || !str_contains($archivedSpacesPage, 'href="?page=spaces&amp;archived=1" aria-current="page"')
     || !str_contains($archivedSpacesPage, 'href="?page=spaces">当前空间</a>')
 ) {
-    throw new RuntimeException('Project-space pages should expose project-home and in-module navigation.');
+    throw new RuntimeException('Project-space pages should expose their own view tabs; the business-area navigation belongs to the shell.');
 }
 
 try {

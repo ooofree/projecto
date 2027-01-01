@@ -7,7 +7,6 @@
  * 动作名、字段名、权限判断与后端 handler 全部沿用原实现。
  */
 ob_start();
-require __DIR__ . '/_nav.php';
 
 $today = \ProjectO\Support::nowLocal('Y-m-d');
 $quotations = $data['quotations'];

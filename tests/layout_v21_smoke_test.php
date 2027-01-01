@@ -178,8 +178,8 @@ layoutGrant($db, ['view_projects', 'view_project_spaces', 'view_materials', 'vie
 // Render on a shared-catalogue page: the sidebar is identical on every
 // project page, and brands needs no material business tables in this schema.
 $groupedHtml = layoutRender($db, 'brands', $session);
-// 模块导航整体搬进顶栏后，同一批 ?page= 链接最早就出现在文档顶部的顶栏里；
-// 下面要量的是侧栏内部的条目归属与顺序，所以先把侧栏整块切出来再比位置。
+// 模块导航不再由各视图自己输出，而是由布局按「当前页所属业务区」统一渲染，
+// 因此下面要量的是侧栏内部的条目归属与顺序，先把侧栏整块切出来再比位置。
 $sidebarHtml = $groupedHtml;
 $sidebarMatch = [];
 if (preg_match('~<aside class="app-sidebar".*?</aside>~s', $groupedHtml, $sidebarMatch) === 1) {
@@ -270,6 +270,37 @@ layoutCheck(
         && !str_contains($moduleNavMatch[0], '?page=demand-summary')
         && !str_contains($moduleNavMatch[0], '?page=material-cost-summary'),
     'Material measurement and summary links must stay out of the material catalogue tab strip.'
+);
+
+// 4b. 顶栏导航与左侧栏同源同序：只列当前页所属业务区，并带业务区名标签。
+layoutGrant($db, [
+    'view_projects', 'view_project_spaces', 'view_materials', 'view_auxiliary_catalog',
+    'view_suppliers', 'view_brands', 'view_supplier_materials', 'view_material_quotations',
+    'view_material_samples', 'view_material_estimates', 'view_tenders', 'manage_platform',
+]);
+$supplyHtml = layoutRender($db, 'brands', $session);
+$supplyHeader = [];
+preg_match('~<header class="topbar">.*?</header>~s', $supplyHtml, $supplyHeader);
+$supplyNav = [];
+preg_match('~<nav class="module-nav".*?</nav>~s', $supplyHeader[0] ?? '', $supplyNav);
+layoutCheck(
+    isset($supplyNav[0])
+        && str_contains($supplyNav[0], 'data-nav-group="supply"')
+        && str_contains($supplyNav[0], '<span class="module-nav-area">供应链管理</span>')
+        && str_contains($supplyNav[0], 'href="?page=brands" aria-current="page"')
+        && str_contains($supplyNav[0], 'href="?page=suppliers">供应商管理</a>')
+        && !str_contains($supplyNav[0], '?page=materials')
+        && !str_contains($supplyNav[0], '?page=estimates')
+        && !str_contains($supplyNav[0], '?page=tender-list'),
+    'The top-bar navigation must list only the current business area, labelled like the sidebar.'
+);
+
+// 页内子视图切换仍留在页面里（例如项目空间的当前空间 / 回收站），不再冒充业务区导航。
+$spacesHtml = layoutRender($db, 'spaces', $session);
+layoutCheck(
+    str_contains($spacesHtml, 'class="space-tabs view-tabs"')
+        && substr_count($spacesHtml, '<nav class="module-nav"') === 1,
+    'Page-level view tabs must stay in the page while the shell owns the single business-area navigation.'
 );
 
 // 5. Without view_projects the project groups disappear entirely.

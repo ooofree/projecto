@@ -112,21 +112,6 @@ ob_start();
     </div>
 </section>
 
-<?php
-$navItems = [
-    ['page' => 'projects', 'label' => '项目首页'],
-    ['page' => 'documents', 'label' => '文档管理首页'],
-    ['page' => 'issues', 'label' => '问题管理'],
-    ['page' => 'issue-browser', 'label' => '问题浏览'],
-    ['page' => 'rfis', 'label' => 'RFI 管理'],
-];
-if (!empty($canManageSettings)) {
-    $navItems[] = ['page' => 'document-settings', 'label' => '系统设置'];
-}
-$navCurrent = 'documents';
-$navLabel = '文档管理';
-require dirname(__DIR__, 3) . '/views/partials/module_nav.php';
-?>
 
 <section class="doc-pipeline" aria-label="问题与 RFI 推进情况">
     <article class="doc-lane">

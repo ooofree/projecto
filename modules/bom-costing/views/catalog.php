@@ -1,6 +1,5 @@
 <?php
 ob_start();
-require __DIR__ . '/_nav.php';
 
 $typeLabels = ['processing' => '加工', 'mechanical' => '机械', 'labor' => '人工'];
 ?>

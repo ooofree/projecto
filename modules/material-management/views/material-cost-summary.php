@@ -1,6 +1,5 @@
 <?php
 ob_start();
-require __DIR__ . '/_nav.php';
 
 $filterDiscipline = (string) ($filters['discipline'] ?? '');
 $filterSearch = trim((string) ($filters['search'] ?? ''));

@@ -149,21 +149,6 @@ ob_start();
         <button class="button button-primary" type="button" data-dialog-open="issue-create-dialog">登记问题</button>
     <?php endif; ?>
 </section>
-<?php
-$navItems = [
-    ['page' => 'projects', 'label' => '项目首页'],
-    ['page' => 'documents', 'label' => '文档管理首页'],
-    ['page' => 'issues', 'label' => '问题管理'],
-    ['page' => 'issue-browser', 'label' => '问题浏览'],
-    ['page' => 'rfis', 'label' => 'RFI 管理'],
-];
-if (!empty($canManageSettings)) {
-    $navItems[] = ['page' => 'document-settings', 'label' => '系统设置'];
-}
-$navCurrent = 'issues';
-$navLabel = '文档管理';
-require dirname(__DIR__, 3) . '/views/partials/module_nav.php';
-?>
 <?php if (!$imageStorageReady): ?>
     <div class="notice notice-info">图片存储尚未配置：暂时只能添加 https 外链图片，上传本地图片需先在“系统设置”完成存储配置。</div>
 <?php endif; ?>

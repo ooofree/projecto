@@ -1,6 +1,5 @@
 <?php
 ob_start();
-require __DIR__ . '/_nav.php';
 
 /**
  * V2.2 BOM home. Every figure comes from BomHomeService, which only re-reads the

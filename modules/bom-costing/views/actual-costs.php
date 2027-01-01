@@ -1,6 +1,5 @@
 <?php
 ob_start();
-require __DIR__ . '/_nav.php';
 
 $categoryLabels = [
     'material' => '材料', 'auxiliary' => '辅材', 'processing' => '加工',

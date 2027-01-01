@@ -110,16 +110,10 @@ $sidebarGroups = [
     'construction' => '施工管理',
     'settings' => '基础设置',
 ];
-// Detail and recycle-bin sub-views keep their parent module entry highlighted.
-$sidebarAliases = [
-    'costing-detail' => 'costings',
-    'closeout-items' => 'closeouts',
-    'closeout-select' => 'closeouts',
-    'closeout-item' => 'closeouts',
-    'labor-crew-share' => 'labor-crews',
-    'labor-crew-share-image' => 'labor-crews',
-    'reimbursement-detail' => 'reimbursements',
-];
+// Detail, recycle-bin and browser sub-views keep their parent module entry
+// highlighted. The same map drives the top bar, so sidebar and page navigation
+// always agree on where a sub-page belongs (TopbarNavigation::PAGE_ALIASES).
+$sidebarAliases = \ProjectO\Navigation\TopbarNavigation::PAGE_ALIASES;
 $sidebarActivePage = $sidebarAliases[$layoutPage] ?? $layoutPage;
 // 基础设置 carries the core admin entry next to plugin-declared settings
 // pages, so it renders outside a project as well.
@@ -139,10 +133,12 @@ foreach ($sidebarMenuItems as $sidebarItem) {
     $groupedSidebar[$group][] = $sidebarItem;
 }
 $layoutCrumb = '';
-foreach ($sidebarMenuItems as $sidebarItem) {
-    if (($sidebarItem['page'] ?? '') === $layoutPage) {
-        $layoutCrumb = (string) $sidebarItem['label'];
-        break;
+if (!isset($sidebarAliases[$layoutPage])) {
+    foreach ($sidebarMenuItems as $sidebarItem) {
+        if (($sidebarItem['page'] ?? '') === $sidebarActivePage) {
+            $layoutCrumb = (string) $sidebarItem['label'];
+            break;
+        }
     }
 }
 if ($layoutCrumb === '') {
@@ -156,19 +152,28 @@ if ($layoutCrumb === '') {
 $accountName = trim((string) ($displayName ?? '')) !== '' ? trim((string) $displayName) : $username;
 $avatarMark = mb_strtoupper(mb_substr($accountName !== '' ? $accountName : $platformName, 0, 1, 'UTF-8'), 'UTF-8');
 /*
- * 页内模块导航统一上提到顶栏第二行。
+ * 顶栏页面导航：只列当前页所属业务区（= 左侧栏同名分组）的同级入口。
  *
- * 各业务视图仍然照旧在自己的内容里 require module_nav.php（分页、以及“哪些页有
- * 二级导航”这件事仍归模块自己管），这里只在出页面时把它整块搬到 <header> 里，
- * 于是全站只有一处搬迁逻辑，视图不用改，也不会出现有的页搬了有的没搬。
- * 抽出来之后内容流里不再有这条导航，页面标题就能直接吸在顶栏下沿。
+ * 数据来自插件已经声明好的侧栏入口（$sidebarItems：权限与项目范围都已过滤），
+ * 归属由 TopbarNavigation 统一解析，和侧栏高亮共用同一份别名表。页面视图不再
+ * 各自输出这份导航：同一批入口不会在各页漂移，页面也不必为导航重复跑一遍权限
+ * 查询。业务区名以小标签放在胶囊前面，随时能看出这组入口属于左侧栏的哪一块。
  */
 $topbarNav = '';
+$layoutGroupLabel = '';
 $contentHtml = is_string($content ?? null) ? (string) $content : '';
-if ($username !== '' && $contentHtml !== '') {
-    if (preg_match('~<nav class="module-nav".*?</nav>~s', $contentHtml, $layoutNavMatch) === 1) {
-        $topbarNav = $layoutNavMatch[0];
-        $contentHtml = str_replace($layoutNavMatch[0], '', $contentHtml);
+if ($username !== '' && $sidebarItems !== []) {
+    $topbarNavModel = \ProjectO\Navigation\TopbarNavigation::build($layoutPage, $groupedSidebar, $sidebarGroups);
+    if ($topbarNavModel['items'] !== []) {
+        $layoutGroupLabel = $topbarNavModel['label'];
+        $navItems = $topbarNavModel['items'];
+        $navCurrent = $topbarNavModel['current'];
+        $navLabel = $topbarNavModel['label'];
+        $navGroupLabel = $topbarNavModel['label'];
+        $navGroupKey = $topbarNavModel['group'];
+        ob_start();
+        require __DIR__ . '/partials/module_nav.php';
+        $topbarNav = (string) ob_get_clean();
     }
 }
 ?>
@@ -302,7 +307,7 @@ if ($username !== '' && $contentHtml !== '') {
     </aside>
     <div class="sidebar-scrim" data-sidebar-scrim hidden></div>
     <main class="container">
-        <p class="crumb">工作区 <span aria-hidden="true">›</span> <span><?= $escape($layoutCrumb) ?></span></p>
+        <p class="crumb">工作区 <span aria-hidden="true">›</span> <?php if ($layoutGroupLabel !== ''): ?><span><?= $escape($layoutGroupLabel) ?></span> <span aria-hidden="true">›</span> <?php endif; ?><span><?= $escape($layoutCrumb) ?></span></p>
         <?php if (is_array($flash ?? null)): ?>
             <div class="notice notice-<?= $escape($flash['type'] ?? 'success') ?>" role="status">
                 <?= $escape($flash['message'] ?? '') ?>

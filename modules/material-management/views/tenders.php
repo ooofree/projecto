@@ -1,6 +1,5 @@
 <?php
 ob_start();
-require __DIR__ . '/_nav.php';
 $statusLabels = ['pending' => '待确认', 'approved' => '已确认', 'completed' => '已完成'];
 
 // Searchable material picker: the native select remains the submitted value,

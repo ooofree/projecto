@@ -171,9 +171,9 @@ h3 { font-size: 1rem; }
 h4 { margin: 0 0 10px; font-size: .92rem; }
 
 /* 顶栏是单行：品牌 · 项目切换 · 页面导航 · （右侧）主题/账号/退出。
-   页面导航（各模块的二级入口）由 layout 从视图里抽上来插在同一行里，所以顶栏
-   高度还是原来的一行；导航是这一行里唯一可以伸缩/横滚的部分，挤不下时自己滚，
-   不会把账号区推出去。--header-h 仍是整块顶栏的实测高度（app.js 写）。 */
+   页面导航只列当前页所属业务区（与左侧栏同一份分组），由 layout 直接渲染，
+   所以顶栏高度还是原来的一行；导航是这一行里唯一可以伸缩/横滚的部分，挤不下
+   时自己滚，不会把账号区推出去。--header-h 仍是整块顶栏的实测高度（app.js 写）。 */
 .topbar {
     position: sticky;
     top: 0;
@@ -734,6 +734,27 @@ body.theme-dark textarea { background: #0a0d12; }
 .module-nav .button-primary { box-shadow: 0 2px 6px rgb(34 54 43 / 12%); }
 .module-nav .button-secondary { color: var(--text-muted); background: transparent; }
 .module-nav .button-secondary:hover { color: var(--text); background: var(--surface); border-color: var(--border); }
+/* 业务区小标签：顶栏只列当前业务区，标签说明这组入口属于左侧栏的哪一块。
+   它只是分组提示，不可点击，所以做成灰字 + 细分隔线，不抢胶囊的注意力。 */
+.module-nav-area {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+    margin-right: 4px;
+    padding-right: 8px;
+    color: var(--text-tertiary);
+    border-right: 1px solid var(--border-strong);
+    font-size: .68rem;
+    font-weight: 750;
+    letter-spacing: .04em;
+    white-space: nowrap;
+}
+/* 页内子视图切换（当前空间 / 空间回收站这类页面内状态）：不是业务区导航，
+   留在页面里，同样只是一排紧凑胶囊。 */
+.view-tabs { display: flex; flex-wrap: nowrap; gap: 4px; margin: 0; padding: 0; overflow-x: auto; scrollbar-width: none; }
+.view-tabs::-webkit-scrollbar { display: none; }
+.view-tabs .button { flex: 0 0 auto; min-height: 30px; padding: 4px 10px; font-size: .78rem; }
 .panel-heading h2 { font-size: .8125rem; font-weight: 700; letter-spacing: 0; }
 .panel-heading .muted { font-size: .6875rem; }
 .record-summary { min-height: 170px; display: flex; flex-direction: column; align-items: flex-start; }

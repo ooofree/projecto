@@ -1,4 +1,4 @@
-<?php ob_start(); require __DIR__ . '/_nav.php'; ?>
+<?php ob_start(); ?>
 <section class="page-heading">
     <div>
         <p class="eyebrow">施工班组 · 共享参考目录</p>

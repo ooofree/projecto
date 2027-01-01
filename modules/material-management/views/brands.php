@@ -6,7 +6,6 @@
  * 搜索、计数与展开编辑均为本页前端行为，不新增请求。
  */
 ob_start();
-require __DIR__ . '/_nav.php';
 
 $usage = $brandUsage;
 $usedBrands = 0;

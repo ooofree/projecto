@@ -1,6 +1,5 @@
 <?php
 ob_start();
-require __DIR__ . '/_nav.php';
 
 $groupMode = ($group ?? 'space') === 'category' ? 'category' : 'space';
 

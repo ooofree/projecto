@@ -82,7 +82,6 @@ foreach ($choices['quotations'] as $quote) {
     ];
 }
 ob_start();
-require __DIR__ . '/_nav.php';
 ?>
 <section class="page-heading">
     <div>

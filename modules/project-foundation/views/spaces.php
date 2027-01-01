@@ -14,7 +14,7 @@ ob_start();
  * 归档视图只读、无 JS 时所有楼层顺序展开且表单照常提交。
  * 测试契约：space-tree、data-dialog-open="space-floor-create-*" /
  * "space-room-create-*"、id="space-floor-edit-*" / "space-room-edit-*"、
- * value="<房间号>"、module-nav 的当前态链接全部保留。
+ * value="<房间号>"、view-tabs 的当前态链接全部保留。
  */
 
 $buildingRoomIndex = [];
@@ -114,8 +114,7 @@ $numberText = static function ($value, int $decimals = 1): string {
         </div>
     </dl>
     <div class="space-hud-actions">
-        <nav class="module-nav space-tabs" aria-label="项目空间">
-            <a class="button button-secondary" href="?page=projects">项目首页</a>
+        <nav class="space-tabs view-tabs" aria-label="项目空间视图">
             <a class="button button-<?= $archivedView ? 'secondary' : 'primary' ?>" href="?page=spaces"<?= !$archivedView ? ' aria-current="page"' : '' ?>>当前空间</a>
             <a class="button button-<?= $archivedView ? 'primary' : 'secondary' ?>" href="?page=spaces&amp;archived=1"<?= $archivedView ? ' aria-current="page"' : '' ?>>空间回收站</a>
         </nav>

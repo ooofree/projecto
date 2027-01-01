@@ -1,6 +1,5 @@
 <?php
 ob_start();
-require __DIR__ . '/_nav.php';
 
 $formatNumber = static function (string $value): string {
     if (preg_match('/^-?\d+(?:\.\d+)?$/', $value) !== 1) {

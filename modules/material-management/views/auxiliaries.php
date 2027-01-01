@@ -1,6 +1,5 @@
 <?php
 ob_start();
-require __DIR__ . '/_nav.php';
 
 /**
  * 共享辅材目录（V2.2 紧凑重排）

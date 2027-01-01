@@ -8,21 +8,6 @@ ob_start();
         <p class="muted">图片存储配置对问题、RFI 与材料样品图片统一生效；数据库配置优先于 .env 环境变量。</p>
     </div>
 </section>
-<?php
-// This page is only reachable with settings permission, so the settings item
-// is always shown here (same as before the shared partial).
-$navItems = [
-    ['page' => 'projects', 'label' => '项目首页'],
-    ['page' => 'documents', 'label' => '文档管理首页'],
-    ['page' => 'issues', 'label' => '问题管理'],
-    ['page' => 'issue-browser', 'label' => '问题浏览'],
-    ['page' => 'rfis', 'label' => 'RFI 管理'],
-    ['page' => 'document-settings', 'label' => '系统设置'],
-];
-$navCurrent = 'document-settings';
-$navLabel = '文档管理';
-require dirname(__DIR__, 3) . '/views/partials/module_nav.php';
-?>
 
 <section class="panel">
     <div class="panel-heading">

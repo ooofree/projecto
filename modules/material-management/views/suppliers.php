@@ -6,7 +6,6 @@
  * 搜索与国家筛选完全在前端本地完成，不改变服务端查询与路由。
  */
 ob_start();
-require __DIR__ . '/_nav.php';
 
 $materialCounts = [];
 $brandIdsBySupplier = [];

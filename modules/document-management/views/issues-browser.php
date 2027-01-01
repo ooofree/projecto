@@ -70,21 +70,6 @@ ob_start();
         <span class="ib-stat"><b><?= (int) $withImageCount ?></b> 有图</span>
     </div>
 </section>
-<?php
-$navItems = [
-    ['page' => 'projects', 'label' => '项目首页'],
-    ['page' => 'documents', 'label' => '文档管理首页'],
-    ['page' => 'issues', 'label' => '问题管理'],
-    ['page' => 'issue-browser', 'label' => '问题浏览'],
-    ['page' => 'rfis', 'label' => 'RFI 管理'],
-];
-if (!empty($canManageSettings)) {
-    $navItems[] = ['page' => 'document-settings', 'label' => '系统设置'];
-}
-$navCurrent = 'issue-browser';
-$navLabel = '文档管理';
-require dirname(__DIR__, 3) . '/views/partials/module_nav.php';
-?>
 
 <div class="ib-shell" data-issue-browser>
     <aside class="panel ib-list-panel" aria-label="问题列表">

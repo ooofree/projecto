@@ -7,7 +7,6 @@
  * 由 supplier-materials.js 按行数据复制，避免每条记录都重复整套下拉选项。
  */
 ob_start();
-require __DIR__ . '/_nav.php';
 
 $total = count($supplierMaterials);
 $withBrand = 0;
